@@ -1,0 +1,25 @@
+---
+description: Rules for node implementations and the interpreter in apps/worker
+globs: apps/worker/src/**
+alwaysApply: false
+---
+
+# Worker nodes
+
+Every node type has three parts, added together:
+
+1. **Definition** in `packages/contracts/src/nodes/<type>.ts`: `type`, `version`, parameter schema, input and output schemas.
+2. **Implementation** in `apps/worker/src/nodes/<type>.ts`: a function that receives validated parameters and inputs plus a context (`workspaceId`, `runId`, `stepId`, storage client, connections) and returns output matching the output schema.
+3. **Test** in `apps/worker/src/nodes/<type>.test.ts` covering success, invalid input and a failure path.
+
+Then register the node in the worker's node registry.
+
+## Rules
+
+- Node types are versioned. Changing parameters or output shape in a breaking way means a new version, not an edit; published workflows pin a version.
+- Implementations are pure with respect to Hatchet: no Hatchet imports in node files. Only the interpreter talks to Hatchet.
+- Outputs above the size threshold and all files go to S3 through the storage client; return the `s3://` reference.
+- LLM calls use the AI SDK with a structured output schema from contracts. Record token usage in the step result.
+- Credentials come decrypted from the connections context. Never log them or include them in outputs.
+- Throw typed errors: retryable (network, rate limit) vs. permanent (invalid input). The interpreter maps them to Hatchet retry behaviour.
+- Nodes must be idempotent: a retry must not duplicate side effects. Use the step id as an idempotency key for external calls.

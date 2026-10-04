@@ -1,0 +1,22 @@
+---
+description: Consult Context7 for up-to-date library docs before using fast-moving libraries
+alwaysApply: true
+---
+
+# Library documentation
+
+Before writing or changing code that uses any of these libraries, look up the current docs with the Context7 MCP server (`resolve-library-id`, then `query-docs`). Do not rely on memory: their APIs change between versions.
+
+- Hatchet (TypeScript SDK) — tasks, child spawning, durable waits, events, cron
+- Drizzle ORM and drizzle-kit
+- Fastify (and `fastify-type-provider-zod`)
+- TanStack Router and TanStack Query
+- Vercel AI SDK
+- Better Auth
+- React Flow (`@xyflow/react`)
+
+Also use it when an error message suggests an API mismatch, or when upgrading one of these dependencies.
+
+- Match the docs to the version in the relevant `package.json`.
+- If Context7 has nothing useful, say so and check the library's official docs or source before guessing.
+- When docs contradict existing code in this repo, point it out instead of silently following either.

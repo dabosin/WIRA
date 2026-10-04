@@ -1,0 +1,40 @@
+---
+description: Conventions for Fastify feature modules in apps/api
+globs: apps/api/src/**
+alwaysApply: false
+---
+
+# API modules
+
+Each feature lives in `apps/api/src/modules/<name>/`:
+
+- `routes.ts` — Fastify routes only: parse with contract schemas, call the service, map the result to a response.
+- `service.ts` — orchestrates `packages/core` logic and repository calls. No HTTP types here.
+- `repo.ts` — data access via `packages/db`. Every query takes `workspaceId`.
+
+Modules are registered explicitly in the composition root (`apps/api/src/app.ts`). No auto-loading, no decorators.
+
+## Rules
+
+- Request and response schemas come from `packages/contracts`. Never define a Zod schema inline in a route.
+- Routes receive the `Principal` from the auth layer and pass `principal.workspaceId` down. Never read a workspace id from the request body.
+- Business rules live in `packages/core`, not in routes or services.
+- Domain errors are typed in `core` and translated to HTTP status codes in one error handler.
+- The API never calls LLMs or decrypts connection credentials; that happens in workers.
+- The API never queries Hatchet for run state; it reads runs, steps and events from Postgres.
+
+```typescript
+// ❌ BAD: inline schema, workspace from the body, logic in the route
+app.post('/workflows', async (req) => {
+  const body = z.object({ name: z.string(), workspaceId: z.string() }).parse(req.body);
+  if (body.name.length > 100) throw new Error('too long');
+  return db.insert(workflows).values(body);
+});
+
+// ✅ GOOD
+app.post('/workflows', { schema: { body: CreateWorkflowInput, response: { 201: Workflow } } },
+  async (req, reply) => {
+    const workflow = await service.create(req.principal, req.body);
+    return reply.code(201).send(workflow);
+  });
+```

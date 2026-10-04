@@ -1,0 +1,28 @@
+---
+description: Rules for shared Zod schemas in packages/contracts
+globs: packages/contracts/**
+alwaysApply: false
+---
+
+# Shared contracts
+
+`packages/contracts` is the single source of schemas for the API, worker, web app and database JSONB columns.
+
+- Define schemas with Zod and derive everything else: `type X = z.infer<typeof X>`, JSON Schema and OpenAPI. Never hand-write a duplicate TypeScript type.
+- The package depends only on Zod. No imports from other workspace packages or frameworks.
+- Name the schema and its type the same: `export const Workflow = z.object(...)` and `export type Workflow = z.infer<typeof Workflow>`.
+- Group by domain: `workflow/`, `nodes/`, `runs/`, `storage/`, `api/`.
+- Schemas persisted in the database (workflow format, version snapshots, run events) are versioned. Breaking changes need a new version and a migration path for stored data; record the decision in `docs/adr/`.
+- Storage references use the shared `StorageRef` schema (`s3://bucket/key` plus size and content type), never a bare string.
+- Every change here affects several apps: run the typecheck for the whole repo, not just this package.
+
+```typescript
+// ✅ GOOD
+export const WorkflowNode = z.object({
+  id: z.string(),
+  type: z.string(),
+  typeVersion: z.number().int().positive(),
+  parameters: z.record(z.string(), z.unknown()),
+});
+export type WorkflowNode = z.infer<typeof WorkflowNode>;
+```

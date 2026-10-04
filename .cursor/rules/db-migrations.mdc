@@ -1,0 +1,28 @@
+---
+description: Drizzle schema and migration rules for packages/db
+globs: packages/db/**
+alwaysApply: false
+---
+
+# Database schema and migrations
+
+- Change the schema in `packages/db/src/schema/`, then run `pnpm --filter @wira/db db:generate`. Never write migration SQL from scratch.
+- Never edit or delete a migration that has been applied or merged. Fix mistakes with a new migration.
+- After generating, read the SQL and explain it in your reply: tables and columns touched, whether it locks or rewrites a table, and whether it can lose data.
+- Never use `drizzle-kit push` outside the local database. Never run migrations against a non-local `DATABASE_URL`.
+- Every business table has `workspace_id uuid not null` with an index, and `created_at` / `updated_at` timestamps.
+- Workflow versions, runs, steps and events are append-only or immutable once written. Never add update paths for version snapshots.
+- JSONB columns are typed with `$type<...>()` using types derived from `packages/contracts`.
+- Large payloads are stored as `s3://` references, not as JSONB blobs.
+- Check Drizzle syntax with Context7 before using an API you have not seen in this repo.
+
+```typescript
+// ✅ GOOD
+export const workflows = pgTable('workflows', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  workspaceId: uuid('workspace_id').notNull().references(() => workspaces.id),
+  name: text('name').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [index('workflows_workspace_id_idx').on(t.workspaceId)]);
+```
