@@ -1,0 +1,21 @@
+---
+description: Check existing architecture decisions (docs/adr) before changing architecture, adding or replacing a dependency, changing a cross-package boundary, or altering a persisted data format
+alwaysApply: false
+---
+
+# Architecture decisions
+
+Before any of these, read `docs/adr/README.md`, then the full text of every record that relates to the change:
+
+- Adding, removing or replacing a dependency or framework (for example an ORM, HTTP framework, orchestrator, auth or LLM library)
+- Changing which package may import which, or moving code between `apps/*` and `packages/*`
+- Changing how runs, steps, workflow versions or payloads are stored or passed
+- Changing auth, the `Principal` boundary, workspace scoping, or network exposure
+- Introducing a new external service or infrastructure component
+
+## Rules
+
+- If the change conflicts with an accepted ADR, stop and tell the user which ADR, and how it conflicts, before writing code. Don't work around it quietly.
+- Never edit an accepted ADR. If the user confirms the change, write a new record from `docs/adr/template.md` with the next free number. Set the old record's status to `Superseded by ADR-NNNN` and add the new record to the index in `docs/adr/README.md`.
+- A new decision that doesn't conflict with any record but is hard to reverse also gets a new ADR.
+- When a design spec in `docs/specs/` touches any of the areas above, list the relevant ADRs in it.

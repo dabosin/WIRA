@@ -65,7 +65,7 @@ pnpm --filter @wira/db db:migrate    # apply migrations to the local database
 1. `pnpm typecheck`, `pnpm test` and `pnpm lint` pass (once they exist).
 2. New behaviour has tests; new node types have a definition, an implementation and a test.
 3. Schema changes come with a reviewed migration.
-4. A decision that changes architecture has a new ADR in `docs/adr/` (records are never edited after acceptance; supersede them).
+4. No conflict with an accepted ADR in `docs/adr/` (see `.cursor/rules/architecture-decisions.mdc`). A decision that changes architecture has a new ADR (records are never edited after acceptance; supersede them).
 5. Larger features have a spec in `docs/specs/`.
 
 ## Docs
