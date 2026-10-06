@@ -95,7 +95,7 @@ Every image is pinned to a specific version; none use `latest`. Compose reads it
 - **Internal packages:** `@wira/contracts`, `@wira/core` and `@wira/db` point `exports` at `src/*.ts`. Apps import TypeScript source directly, with no build step for packages. Building them for deployment is an M5 concern.
 - **Dev:** the API and worker run with `tsx watch`; the web app on the Vite dev server. `pnpm dev` runs all three in parallel.
 - **Lint and format:** ESLint (flat config) with `typescript-eslint` and the React Hooks rules, plus Prettier. Track C later adds `eslint-plugin-boundaries` to the same config.
-- **Tests:** Vitest configured at the root with two projects: `unit` (`*.test.ts`) and `integration` (`*.int.test.ts`).
+- **Tests:** Vitest configured at the root with two projects: `unit` (`*.test.ts` and `*.test.tsx`, environment `node`; component tests opt into `happy-dom` with a per-file comment) and `integration` (`*.int.test.ts`).
 - **Docs:** per-app `AGENTS.md` in `apps/api`, `apps/worker`, `apps/web` and `packages/db`. Root `README.md` covers prerequisites, Compose, `.env.local`, migrate and seed, and `pnpm dev`, linking to `AGENTS.md` and `docs/` instead of repeating them.
 
 ### 3. Data, config and app behaviour
