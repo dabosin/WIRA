@@ -2,7 +2,7 @@
 
 - **Date:** 2026-10-06
 - **Milestone:** M0 Foundations, Track B (local, no auth)
-- **Status:** Approved in brainstorming; awaiting spec review
+- **Status:** Approved
 
 ## Goal
 
@@ -121,7 +121,7 @@ Every image is pinned to a specific version; none use `latest`. Compose reads it
 
 **API (`apps/api`)**
 
-- Fastify with `fastify-type-provider-zod`. Modules are registered explicitly in `src/app.ts`; no auto-loading.
+- Fastify with `@fastify/type-provider-zod`. Modules are registered explicitly in `src/app.ts`; no auto-loading.
 - A local-auth plugin attaches the `Principal` to every request. Routes read `request.principal`, never a workspace id from the request.
 - `GET /health` returns `{ status: "ok" }`.
 - `GET /workspaces/current`, in `src/modules/workspaces/{routes,service,repo}.ts`, returns the workspace for `principal.workspaceId`. Request and response schemas come from `packages/contracts`.

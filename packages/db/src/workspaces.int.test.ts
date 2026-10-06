@@ -5,6 +5,7 @@ import { createDb } from './client';
 import { runMigrations } from './migrate';
 import { ensureWorkspace, findWorkspaceById } from './queries/workspaces';
 import { workspaces } from './schema/index';
+import { seedLocalWorkspace } from './scripts/seed-local-workspace';
 
 const url = process.env.DATABASE_URL;
 if (!url) {
@@ -49,5 +50,17 @@ describe('workspaces', () => {
     expect(found?.id).toBe(first);
     expect(found?.name).toBe('First');
     expect(await findWorkspaceById(db, randomUUID())).toBeUndefined();
+  });
+
+  it('seedLocalWorkspace inserts one Local workspace and is safe to repeat', async () => {
+    const id = randomUUID();
+    createdIds.push(id);
+
+    await seedLocalWorkspace(db, id);
+    await seedLocalWorkspace(db, id);
+
+    const rows = await db.select().from(workspaces).where(eq(workspaces.id, id));
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.name).toBe('Local workspace');
   });
 });
