@@ -26,7 +26,7 @@ docs/
   specs/      Design specs and implementation plans
 ```
 
-Apps and packages are created in M0 Track B. Each app gets its own `AGENTS.md` with local conventions when it appears.
+`apps/api`, `apps/worker`, `apps/web` and `packages/db` each have an `AGENTS.md` with local conventions.
 
 ## Import rules
 
@@ -47,17 +47,17 @@ Apps and packages are created in M0 Track B. Each app gets its own `AGENTS.md` w
 
 ## Commands
 
-Available after M0 Track B (monorepo scaffold):
-
 ```bash
 pnpm install
-docker compose up -d        # Postgres, Hatchet, MinIO
-pnpm dev                    # all apps in watch mode
+docker compose up -d        # Postgres, SeaweedFS (S3), Hatchet Lite; bound to 127.0.0.1
+pnpm db:migrate             # apply migrations to the local database
+pnpm db:seed                # create the local workspace (safe to repeat)
+pnpm dev                    # API, worker and web in watch mode
 pnpm typecheck
-pnpm test
 pnpm lint
-pnpm --filter @wira/db db:generate   # generate a migration from schema changes
-pnpm --filter @wira/db db:migrate    # apply migrations to the local database
+pnpm test                   # unit tests
+pnpm test:integration       # needs docker compose up -d
+pnpm db:generate            # generate a migration from schema changes
 ```
 
 ## Definition of done

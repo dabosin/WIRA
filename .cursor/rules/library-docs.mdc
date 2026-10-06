@@ -9,7 +9,7 @@ Before writing or changing code that uses any of these libraries, look up the cu
 
 - Hatchet (TypeScript SDK) — tasks, child spawning, durable waits, events, cron
 - Drizzle ORM and drizzle-kit
-- Fastify (and `fastify-type-provider-zod`)
+- Fastify (and `@fastify/type-provider-zod`, formerly `fastify-type-provider-zod`)
 - TanStack Router and TanStack Query
 - Vercel AI SDK
 - Better Auth
