@@ -41,6 +41,10 @@ pnpm test                 # unit tests, no Docker needed
 pnpm test:integration     # needs docker compose up -d
 ```
 
+`pnpm install` installs a pre-commit hook that formats and lints the staged files and typechecks the packages that changed. Skip it with `LEFTHOOK=0 git commit`.
+
+GitHub Actions runs typecheck, lint and unit tests, and applies migrations to a fresh Postgres, on every push to `main` and every pull request.
+
 ## Docs
 
 - `AGENTS.md`: conventions, import rules and definition of done

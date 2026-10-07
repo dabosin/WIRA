@@ -86,7 +86,7 @@ Project hooks in `.cursor/hooks.json`, committed, with scripts in `.cursor/hooks
 
 A protected file is `.env` or any `.env.*` file in any folder, except `.env.example`.
 
-- **`beforeReadFile`:** deny when the path is a protected file. `failClosed: true`, so a crash or timeout also denies. The agent message explains that secrets live in `.env.local` and that variable names are documented in `.env.example`.
+- **`beforeReadFile`:** deny when the path is a protected file. `failClosed: true`, so a crash or timeout also denies. The `user_message` explains that secrets live in `.env.local` and that variable names are documented in `.env.example`.
 - **`beforeShellExecution`:** return `ask` when the command text mentions a protected file (`cat .env.local`, `source .env`, `grep TOKEN .env.local`); otherwise allow. Mentions of `.env.example` alone pass. Commands that load `.env.local` inside a package script (`pnpm dev`, `pnpm db:migrate`) do not mention the file and pass.
 
 The matching logic lives in one module shared by both scripts, so it can be unit-tested directly. The Notion MCP server's `envFile` is read by Cursor, not by the agent, and is not affected.
@@ -96,8 +96,8 @@ The matching logic lives in one module shared by both scripts, so it can be unit
 - `lefthook` as a root dev dependency; a root `prepare` script runs `lefthook install`, so `pnpm install` sets up the git hook.
 - `lefthook.yml`, `pre-commit`:
   - Prettier `--write` on staged files Prettier supports, and ESLint `--fix` on staged `.js`, `.mjs`, `.ts` and `.tsx` files, with `stage_fixed: true` so fixes land in the commit.
-  - Then `pnpm --filter "...[HEAD]" typecheck`: packages with uncommitted changes plus every package that depends on them. A change to `contracts` checks everything that uses it; a change only in `apps/web` checks only `web`.
-- Known gap: changes to root files such as `tsconfig.base.json` belong to no package, so the hook skips typecheck. CI typechecks everything.
+  - Then `node scripts/typecheck-changed.mjs` on the staged files. It typechecks each changed package together with the packages that depend on it. A change to `contracts` checks everything that uses it; a change only in `apps/web` checks only `web`. A change to `tsconfig.base.json`, `package.json`, `pnpm-lock.yaml` or `pnpm-workspace.yaml` typechecks every package. Docs and other root files do not trigger a typecheck.
+- `pnpm --filter "...[HEAD]"` is not used: with pnpm 10.26.2 it matches no projects in a git worktree.
 - Skipping in an emergency: `LEFTHOOK=0 git commit`, documented in the README.
 
 ### 4. CI
@@ -148,4 +148,4 @@ CI uses only local-only placeholder credentials; no repository secrets are neede
 
 - **`eslint-plugin-boundaries` and ESLint 10:** the peer range allows it, but 7.x is recent. If it misbehaves, fall back to `no-restricted-imports` for externals and keep the plugin for local elements, or pin a working version.
 - **Shell hook is a pattern match:** commands can read env files without naming them (globs, variables). It catches the obvious cases; the read hook and `.gitignore` remain the real protection.
-- **`...[HEAD]` filter misses root-file changes:** covered by CI.
+- **Changed-file typecheck:** a docs-only commit does not typecheck. Changes to the shared TypeScript config and the root manifests typecheck every package. CI typechecks every push.

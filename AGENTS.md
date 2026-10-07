@@ -19,7 +19,7 @@ apps/
   worker/     Hatchet worker: interpreter task + node implementations
 packages/
   contracts/  Zod schemas: node definitions, workflow format, run events, storage refs
-  core/       Domain logic, framework-free
+  core/       Domain logic, framework-free; safe to import from the web app
   db/         Drizzle schema, migrations, queries
 docs/
   adr/        Architecture decision records (source of truth)
@@ -30,8 +30,11 @@ docs/
 
 ## Import rules
 
+`pnpm lint` enforces these with eslint-plugin-boundaries.
+
 - Apps may import packages. Packages never import apps. Apps never import each other.
-- `packages/core` never imports framework code (Fastify, Hatchet, React, Drizzle).
+- `apps/web` may import `packages/contracts` and `packages/core` only.
+- `packages/core` never imports framework code (Fastify, Hatchet, React, Drizzle) or Node built-ins (`node:*`). It runs in Node and in the browser, so it does no I/O. Use standard globals (`crypto.randomUUID`, `URL`, `TextEncoder`, `structuredClone`) instead of `node:*`. Do not add `@types/node` to `core`.
 - `packages/contracts` depends only on Zod.
 - Only `packages/db` talks to Postgres. Only `apps/worker` calls LLMs (AI SDK) and decrypts connection credentials.
 - The UI never queries Hatchet; run state comes from our database (ADR-002).
@@ -42,7 +45,7 @@ docs/
 - Until M5 there is no auth: bind every service to `localhost` and never load real client data.
 - Schemas are defined once in `packages/contracts`; types, JSON Schema and OpenAPI are derived from them.
 - Configuration comes from environment variables, validated at startup. No hardcoded hosts, buckets or providers.
-- Never read or commit `.env` / `.env.local`. Secrets go in `.env.local`; document new variables in `.env.example`.
+- Never read or commit `.env` / `.env.local`. Secrets go in `.env.local`; document new variables in `.env.example`. A Cursor hook denies agent reads of `.env` files and asks before a shell command that names one. `.env.example` stays readable.
 - Payloads above the size threshold and all files are stored in S3 and passed as `s3://` references (ADR-011).
 
 ## Commands
@@ -59,6 +62,8 @@ pnpm test                   # unit tests
 pnpm test:integration       # needs docker compose up -d
 pnpm db:generate            # generate a migration from schema changes
 ```
+
+A commit runs Prettier, ESLint and a typecheck of the changed packages and their dependents. Skip it with `LEFTHOOK=0 git commit`. `pnpm install` installs the hook.
 
 ## Definition of done
 
