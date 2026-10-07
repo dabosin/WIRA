@@ -1,0 +1,56 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+env:
+  LEFTHOOK: 0
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm typecheck
+      - run: pnpm lint
+      - run: pnpm test
+
+  migrations:
+    runs-on: ubuntu-latest
+    env:
+      DATABASE_URL: postgres://wira:wira@localhost:5432/wira
+      LOCAL_USER_ID: 00000000-0000-4000-8000-000000000001
+      LOCAL_WORKSPACE_ID: 00000000-0000-4000-8000-000000000002
+    services:
+      postgres:
+        image: postgres:18.6-alpine
+        env:
+          POSTGRES_USER: wira
+          POSTGRES_PASSWORD: wira
+          POSTGRES_DB: wira
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U wira -d wira"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm db:migrate
+      - run: pnpm db:seed
+      - run: pnpm db:seed
