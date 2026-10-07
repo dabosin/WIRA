@@ -16,6 +16,7 @@ export default defineConfig({
             '{apps,packages}/*/src/**/*.test.ts',
             '{apps,packages}/*/src/**/*.test.tsx',
             '*.test.mjs',
+            '.cursor/hooks/**/*.test.mjs',
           ],
           exclude: ['**/node_modules/**', '**/*.int.test.ts', '**/*.int.test.tsx'],
         },
