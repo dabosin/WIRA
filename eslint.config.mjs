@@ -1,5 +1,6 @@
 // @ts-check
 import js from '@eslint/js';
+import { boundariesConfig } from './eslint.boundaries.mjs';
 import prettier from 'eslint-config-prettier';
 import reactHooks from 'eslint-plugin-react-hooks';
 import { defineConfig, globalIgnores } from 'eslint/config';
@@ -24,5 +25,6 @@ export default defineConfig(
     extends: [reactHooks.configs.flat.recommended],
     languageOptions: { globals: globals.browser },
   },
+  boundariesConfig,
   prettier,
 );
