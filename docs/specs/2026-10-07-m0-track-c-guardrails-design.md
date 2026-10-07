@@ -36,7 +36,7 @@ Also out of scope: the integration suite in CI (needs SeaweedFS), layering rules
 - **ADR-002** (database is source of truth) and **ADR-010** (AI SDK in workers): enforced as "only `db` imports Postgres libraries" and "only `worker` imports the AI SDK".
 - **ADR-014** (local first): nothing here exposes a service; CI's Postgres lives only inside the job.
 
-No conflicts with accepted ADRs. This track clarifies one boundary that was not written down: `packages/core` is backend domain logic, and `apps/web` imports only `packages/contracts`. That is an import rule, not an architecture change, so it goes into `AGENTS.md` without a new ADR. Shared validation for the M2 editor goes into `contracts` as Zod refinements; anything that cannot be expressed as a schema is decided at M2.
+No conflicts with accepted ADRs. This track writes down one boundary that was implicit: `apps/web` may import `packages/core`, so `core` must run in both Node and the browser (no `node:*` imports, no I/O). The M2 editor needs the same graph validation as the API, and M4's expression parsing is shared the same way; allowing it now avoids an exception later. That is an import rule, not an architecture change, so it goes into `AGENTS.md` without a new ADR.
 
 ## Design
 
@@ -55,14 +55,14 @@ No conflicts with accepted ADRs. This track clarifies one boundary that was not 
 | `db` | `contracts` |
 | `api` | `contracts`, `core`, `db` |
 | `worker` | `contracts`, `core`, `db` |
-| `web` | `contracts` |
+| `web` | `contracts`, `core` |
 
-This forbids apps importing each other, packages importing apps, `web` importing `core` or `db`, and reaching into another package by relative path (for example `core` importing `../../db/src/schema`, which compiles today).
+This forbids apps importing each other, packages importing apps, `web` importing `db`, and reaching into another package by relative path (for example `core` importing `../../db/src/schema`, which compiles today).
 
 **External dependencies:**
 
 - `contracts` may import only `zod`.
-- `core` may import no external packages. Node built-ins are not restricted by lint; `core` has no `@types/node`, so adding one is a visible decision.
+- `core` may import no external packages, including Node built-ins (`node:*`), because `web` bundles it. Standard globals that exist in both Node 24 and browsers (`crypto.randomUUID`, `URL`, `TextEncoder`, `structuredClone`) are fine. `core` also has no `@types/node`; the lint message says not to add it.
 - Restricted packages, allowed only where listed:
 
 | Packages | Allowed in |
@@ -120,7 +120,7 @@ CI uses only local-only placeholder credentials; no repository secrets are neede
 
 ### 5. Documentation
 
-- **`AGENTS.md`:** add the rule that `apps/web` imports only `packages/contracts`; state that `pnpm lint` enforces the import rules and that agents cannot read `.env` files; mention the pre-commit hook in the commands section.
+- **`AGENTS.md`:** add the rules that `apps/web` imports only `packages/contracts` and `packages/core`, and that `core` runs in Node and the browser (no `node:*`, no I/O); state that `pnpm lint` enforces the import rules and that agents cannot read `.env` files; mention the pre-commit hook in the commands section.
 - **`README.md`:** the pre-commit hook, `LEFTHOOK=0`, and that CI runs on push and PR.
 - **Notion roadmap:** tick the kept Track C items when done; move the deferred items to "Before client work (pre-M5)".
 - **Notion AI-assisted development page:** mark which guardrails exist and which are deferred.
@@ -135,7 +135,7 @@ CI uses only local-only placeholder credentials; no repository secrets are neede
 
 **`pnpm test`:**
 
-- Boundary rules: a test runs ESLint's Node API (`lintText` with a file path) against small snippets, without writing files. It asserts that these fail: `core` importing `../../db/src/schema`, `core` importing `vite`, `web` importing `@wira/core` and `@wira/db`, `contracts` importing anything but `zod`, `api` importing `../../web/src/api`, `web` importing `drizzle-orm`. It asserts that these pass: `api` importing `@wira/db`, a `core` test file importing `vitest`.
+- Boundary rules: a test runs ESLint's Node API (`lintText` with a file path) against small snippets, without writing files. It asserts that these fail: `core` importing `../../db/src/schema`, `core` importing `vite`, `core` importing `node:crypto`, `web` importing `@wira/db`, `contracts` importing anything but `zod`, `api` importing `../../web/src/api`, `web` importing `drizzle-orm`. It asserts that these pass: `api` importing `@wira/db`, `web` importing `@wira/core`, a `core` test file importing `vitest`.
 - Env file matching: protected and allowed paths (`.env`, `.env.local`, `apps/api/.env.test`, `.env.example`, `env.ts`, `.envrc`), and shell commands (`cat .env.local` asks, `cat .env.example` passes, `pnpm dev` passes).
 
 **Manual checks, recorded in the plan:**
