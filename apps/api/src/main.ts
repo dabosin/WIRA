@@ -2,6 +2,7 @@ import { createLocalPrincipal } from '@wira/core';
 import { createDb } from '@wira/db';
 import { buildApp } from './app';
 import { loadApiConfig } from './config';
+import { createWorkflowRepo } from './modules/workflows/repo';
 import { createWorkspaceRepo } from './modules/workspaces/repo';
 
 const config = loadApiConfig();
@@ -13,6 +14,7 @@ const app = buildApp({
     workspaceId: config.LOCAL_WORKSPACE_ID,
   }),
   workspaceRepo: createWorkspaceRepo(db),
+  workflowRepo: createWorkflowRepo(db),
   logger: true,
 });
 

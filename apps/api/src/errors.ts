@@ -1,6 +1,6 @@
 import { hasZodFastifySchemaValidationErrors } from '@fastify/type-provider-zod';
-import type { ErrorResponse } from '@wira/contracts';
-import { NotFoundError } from '@wira/core';
+import type { ErrorResponse, InvalidGraphResponse } from '@wira/contracts';
+import { InvalidGraphError, NotFoundError } from '@wira/core';
 import type { FastifyInstance } from 'fastify';
 
 export function registerErrorHandler(app: FastifyInstance): void {
@@ -17,6 +17,16 @@ export function registerErrorHandler(app: FastifyInstance): void {
     if (error instanceof NotFoundError) {
       const body: ErrorResponse = { statusCode: 404, error: 'Not Found', message: error.message };
       return reply.code(404).send(body);
+    }
+
+    if (error instanceof InvalidGraphError) {
+      const body: InvalidGraphResponse = {
+        statusCode: 422,
+        error: 'Unprocessable Entity',
+        message: error.message,
+        issues: error.issues,
+      };
+      return reply.code(422).send(body);
     }
 
     request.log.error({ err: error }, 'Unhandled error');

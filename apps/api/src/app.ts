@@ -4,6 +4,9 @@ import Fastify, { type FastifyInstance } from 'fastify';
 import { registerLocalAuth } from './auth/local-auth';
 import { registerErrorHandler } from './errors';
 import { healthRoutes } from './modules/health/routes';
+import type { WorkflowRepo } from './modules/workflows/repo';
+import { workflowRoutes } from './modules/workflows/routes';
+import { createWorkflowService } from './modules/workflows/service';
 import type { WorkspaceRepo } from './modules/workspaces/repo';
 import { workspaceRoutes } from './modules/workspaces/routes';
 import { createWorkspaceService } from './modules/workspaces/service';
@@ -11,6 +14,7 @@ import { createWorkspaceService } from './modules/workspaces/service';
 export interface AppDeps {
   principal: Principal;
   workspaceRepo: WorkspaceRepo;
+  workflowRepo: WorkflowRepo;
   logger?: boolean;
 }
 
@@ -24,6 +28,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
 
   app.register(healthRoutes);
   app.register(workspaceRoutes(createWorkspaceService(deps.workspaceRepo)));
+  app.register(workflowRoutes(createWorkflowService(deps.workflowRepo)));
 
   return app;
 }
