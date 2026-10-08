@@ -3,13 +3,14 @@ import boundaries from 'eslint-plugin-boundaries';
 
 const RULES = 'see AGENTS.md, Import rules';
 
-const elements = ['contracts', 'core', 'db', 'api', 'worker', 'web'];
+const elements = ['contracts', 'core', 'db', 'e2e', 'api', 'worker', 'web'];
 
 /** @type {Record<string, string[]>} */
 const localDependencies = {
   contracts: [],
   core: ['contracts'],
   db: ['contracts'],
+  e2e: [],
   api: ['contracts', 'core', 'db'],
   worker: ['contracts', 'core', 'db'],
   web: ['contracts', 'core'],
@@ -56,7 +57,7 @@ export const boundariesConfig = {
       },
     },
     'boundaries/elements': [
-      ...['contracts', 'core', 'db'].map((type) => ({ type, pattern: `packages/${type}` })),
+      ...['contracts', 'core', 'db', 'e2e'].map((type) => ({ type, pattern: `packages/${type}` })),
       ...['api', 'worker', 'web'].map((type) => ({ type, pattern: `apps/${type}` })),
     ],
     'boundaries/files': [{ pattern: '**/*.test.{ts,tsx}', category: 'test' }],
