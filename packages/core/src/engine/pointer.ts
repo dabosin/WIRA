@@ -11,9 +11,12 @@ export function readJsonPointer(document: unknown, pointer: string): unknown {
   for (const token of tokens) {
     if (Array.isArray(current)) {
       const index = Number(token);
-      if (!Number.isInteger(index) || token !== String(index)) return undefined;
+      if (!Number.isInteger(index) || index < 0 || token !== String(index)) {
+        return undefined;
+      }
       current = current[index];
     } else if (current !== null && typeof current === 'object') {
+      if (!Object.hasOwn(current, token)) return undefined;
       current = (current as Record<string, unknown>)[token];
     } else {
       return undefined;

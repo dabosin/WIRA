@@ -27,4 +27,20 @@ describe('readJsonPointer', () => {
   it('returns the whole document for an empty pointer', () => {
     expect(readJsonPointer(document, '')).toBe(document);
   });
+
+  it('returns undefined for a negative array index token', () => {
+    expect(readJsonPointer({ items: ['a'] }, '/items/-1')).toBeUndefined();
+  });
+
+  it('returns undefined for a non-canonical array index token', () => {
+    expect(readJsonPointer({ items: ['a'] }, '/items/01')).toBeUndefined();
+  });
+
+  it('unescapes ~0 after ~1 so ~01 becomes the key ~1', () => {
+    expect(readJsonPointer({ '~1': 'ok' }, '/~01')).toBe('ok');
+  });
+
+  it('returns undefined for inherited object keys', () => {
+    expect(readJsonPointer({}, '/toString')).toBeUndefined();
+  });
 });
