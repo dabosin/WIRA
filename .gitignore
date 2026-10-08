@@ -1,6 +1,7 @@
 .env
 .env.*
 !.env.example
+.cursor/mcp.json
 
 node_modules/
 dist/
