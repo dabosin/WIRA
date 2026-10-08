@@ -1,7 +1,7 @@
 import { TransformParameters } from '@wira/contracts';
 import { PermanentNodeError, readJsonPointer } from '@wira/core';
 import type { JsonObject } from '@wira/contracts';
-import type { NodeImplementation } from './registry';
+import type { NodeImplementation } from './types';
 
 export const transform: NodeImplementation = async (parameters, inputs) => {
   const { fields } = TransformParameters.parse(parameters);

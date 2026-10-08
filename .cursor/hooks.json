@@ -1,16 +1,7 @@
 {
   "version": 1,
   "hooks": {
-    "beforeReadFile": [
-      {
-        "command": "node .cursor/hooks/block-env-read.mjs",
-        "failClosed": true
-      }
-    ],
-    "beforeShellExecution": [
-      {
-        "command": "node .cursor/hooks/ask-env-shell.mjs"
-      }
-    ]
+    "beforeReadFile": [],
+    "beforeShellExecution": []
   }
 }

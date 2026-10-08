@@ -1,20 +1,10 @@
-import type { JsonObject, NodeDefinition } from '@wira/contracts';
+import type { NodeDefinition } from '@wira/contracts';
 import { manualTriggerDefinition, transformDefinition } from '@wira/contracts';
 import { manualTrigger } from './manual-trigger';
 import { transform } from './transform';
+import type { NodeContext, NodeImplementation } from './types';
 
-export interface NodeContext {
-  workspaceId: string;
-  runId: string;
-  stepId: string;
-  triggerPayload: JsonObject;
-}
-
-export type NodeImplementation = (
-  parameters: JsonObject,
-  inputs: JsonObject,
-  ctx: NodeContext,
-) => Promise<JsonObject>;
+export type { NodeContext, NodeImplementation };
 
 export interface NodeRegistry {
   get(
