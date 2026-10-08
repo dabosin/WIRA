@@ -39,7 +39,7 @@ M1 has no UI and nothing interactive. Engine behaviour is exercised by fixture w
 
 No conflicts with accepted ADRs. A new ADR is needed only if the replay check fails and the execution model has to change.
 
-The Notion data model page says IDs are UUIDv7; the repository uses `defaultRandom()` (v4). Track A keeps v4 for consistency, and the Notion page is corrected.
+The Notion data model page says IDs are UUIDv7, while `workspaces` uses `defaultRandom()` (v4). Track A's tables use UUIDv7 as the page says; `workspaces` keeps v4 (section 2).
 
 ## Design
 
@@ -90,7 +90,11 @@ Edges have no ports in M1. M2 maps the existing editor's model onto this format 
 
 ### 2. Data model (`packages/db`)
 
-Every table has `id` (UUID v4, `defaultRandom()`), `workspace_id` (not null, references `workspaces`, indexed), `created_at` and `updated_at`. JSONB columns are typed with `$type<...>()` from contracts.
+Every table has `id`, `workspace_id` (not null, references `workspaces`, indexed), `created_at` and `updated_at`. JSONB columns are typed with `$type<...>()` from contracts.
+
+**IDs are UUIDv7**, generated in `packages/db` with `uuid().primaryKey().$defaultFn(() => uuidv7())` from the `uuid` package. Time-ordered keys keep inserts at the end of the primary-key index, which matters for the append-heavy `runs`, `steps` and `run_events`. Generating them in Node rather than with Postgres 18's `uuidv7()` keeps migrations free of version-specific SQL, so WIRA still installs on older managed Postgres (ADR-0001). `$defaultFn` only applies to inserts made through Drizzle, which is every insert, since only `packages/db` talks to Postgres. `workspaces` keeps its v4 default; both share the `uuid` type.
+
+No query relies on ID order for correctness. Lists order by `created_at` (with `id` only as a tiebreaker), and events by `seq`, so switching the generator later stays a one-line change.
 
 | Table | Columns |
 |---|---|
