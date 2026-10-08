@@ -24,7 +24,11 @@ export interface WorkflowRepo {
     workflowId: string,
     graph: WorkflowGraph,
   ): Promise<WorkflowRow | undefined>;
-  publish(workspaceId: string, workflowId: string): Promise<WorkflowVersionRow | undefined>;
+  publish(
+    workspaceId: string,
+    workflowId: string,
+    graph: WorkflowGraph,
+  ): Promise<WorkflowVersionRow | undefined>;
   listVersions(workspaceId: string, workflowId: string): Promise<WorkflowVersionRow[]>;
   findVersion(workspaceId: string, versionId: string): Promise<WorkflowVersionRow | undefined>;
 }
@@ -35,7 +39,7 @@ export function createWorkflowRepo(db: Database): WorkflowRepo {
     list: (workspaceId) => listWorkflows(db, workspaceId),
     find: (workspaceId, workflowId) => findWorkflow(db, workspaceId, workflowId),
     saveDraft: (workspaceId, workflowId, graph) => saveDraft(db, workspaceId, workflowId, graph),
-    publish: (workspaceId, workflowId) => publishDraft(db, workspaceId, workflowId),
+    publish: (workspaceId, workflowId, graph) => publishDraft(db, workspaceId, workflowId, graph),
     listVersions: (workspaceId, workflowId) => listVersions(db, workspaceId, workflowId),
     findVersion: (workspaceId, versionId) => findVersion(db, workspaceId, versionId),
   };

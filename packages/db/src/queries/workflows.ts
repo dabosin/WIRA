@@ -63,6 +63,7 @@ export async function publishDraft(
   db: Database,
   workspaceId: string,
   workflowId: string,
+  graph: WorkflowGraph,
 ): Promise<WorkflowVersionRow | undefined> {
   return db.transaction(async (tx) => {
     const [workflow] = await tx
@@ -81,7 +82,7 @@ export async function publishDraft(
         workspaceId,
         workflowId,
         version: workflow.latestVersion,
-        graph: workflow.draftGraph,
+        graph,
         publishedAt: new Date(),
       })
       .returning();

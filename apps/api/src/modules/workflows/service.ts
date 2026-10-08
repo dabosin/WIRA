@@ -94,7 +94,7 @@ export function createWorkflowService(repo: WorkflowRepo): WorkflowService {
       if (!workflow) throw new NotFoundError('Workflow', workflowId);
       const issues = validateGraph(workflow.draftGraph, nodeDefinitions);
       if (issues.length > 0) throw new InvalidGraphError(issues);
-      const version = await repo.publish(principal.workspaceId, workflowId);
+      const version = await repo.publish(principal.workspaceId, workflowId, workflow.draftGraph);
       if (!version) throw new NotFoundError('Workflow', workflowId);
       return toVersionDetail(version);
     },

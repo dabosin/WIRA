@@ -59,7 +59,7 @@ function fakeWorkflowRepo(
       row.updatedAt = timestamp;
       return row;
     },
-    publish: async (wsId, workflowId) => {
+    publish: async (wsId, workflowId, graph) => {
       const row = workflowRows.find((item) => item.workspaceId === wsId && item.id === workflowId);
       if (!row) return undefined;
       row.latestVersion += 1;
@@ -69,7 +69,7 @@ function fakeWorkflowRepo(
         workspaceId: wsId,
         workflowId,
         version: row.latestVersion,
-        graph: structuredClone(row.draftGraph),
+        graph: structuredClone(graph),
         publishedAt: timestamp,
         createdAt: timestamp,
         updatedAt: timestamp,
@@ -452,6 +452,48 @@ describe('runs API', () => {
     const fetched = await app.inject({ method: 'GET', url: `/runs/${createdRun!.id}` });
     expect(fetched.statusCode).toBe(200);
     expect(fetched.json()).toMatchObject({ status: 'failed' });
+  });
+
+  it('returns 404 and leaves the run queued when the hatchet id update matches no row', async () => {
+    const workflowRepo = workflowRepoWithPublishedVersion();
+    const runRepo = fakeRunRepo(workflowRepo);
+    runRepo.setHatchetRunId = async () => undefined;
+    app = appWith([localWorkspace], workflowRepo, { runRepo });
+
+    const start = await app.inject({
+      method: 'POST',
+      url: `/workflow-versions/${publishedVersionId}/runs`,
+      payload: { triggerPayload: {} },
+    });
+
+    const createdRun = runRepo.runRows[0];
+    expect(createdRun).toBeDefined();
+    expect(start.statusCode).toBe(404);
+    expect(start.json()).toMatchObject({
+      statusCode: 404,
+      message: `Run ${createdRun!.id} not found`,
+    });
+    expect(createdRun!.status).toBe('queued');
+  });
+
+  it('does not mark the run failed when saving the hatchet id throws', async () => {
+    const workflowRepo = workflowRepoWithPublishedVersion();
+    const runRepo = fakeRunRepo(workflowRepo);
+    runRepo.setHatchetRunId = async () => {
+      throw new Error('database unavailable');
+    };
+    app = appWith([localWorkspace], workflowRepo, { runRepo });
+
+    const start = await app.inject({
+      method: 'POST',
+      url: `/workflow-versions/${publishedVersionId}/runs`,
+      payload: { triggerPayload: {} },
+    });
+
+    expect(start.statusCode).not.toBe(503);
+    const createdRun = runRepo.runRows[0];
+    expect(createdRun).toBeDefined();
+    expect(createdRun!.status).not.toBe('failed');
   });
 
   it('rejects trigger payloads above 256 KB', async () => {

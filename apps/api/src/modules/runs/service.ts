@@ -67,23 +67,25 @@ export function createRunService(repo: RunRepo, launcher: RunLauncher): RunServi
         workflowVersionId: version.id,
         triggerPayload: input.triggerPayload,
       });
+      let launched: { hatchetRunId: string };
       try {
-        const launched = await launcher.launch({
+        launched = await launcher.launch({
           workspaceId: principal.workspaceId,
           runId: run.id,
           graph: version.graph,
           triggerPayload: input.triggerPayload,
         });
-        const updated = await repo.setHatchetRunId(
-          principal.workspaceId,
-          run.id,
-          launched.hatchetRunId,
-        );
-        return toRunView(updated!, []);
       } catch {
         await repo.markLaunchFailed(principal.workspaceId, run.id);
         throw new LaunchError();
       }
+      const updated = await repo.setHatchetRunId(
+        principal.workspaceId,
+        run.id,
+        launched.hatchetRunId,
+      );
+      if (!updated) throw new NotFoundError('Run', run.id);
+      return toRunView(updated, []);
     },
 
     async get(principal, runId) {

@@ -100,8 +100,8 @@ describe('engine queries', () => {
     });
 
     const published = await Promise.all([
-      publishDraft(db, workspaceId, workflow.id),
-      publishDraft(db, workspaceId, workflow.id),
+      publishDraft(db, workspaceId, workflow.id, fanOutJoin),
+      publishDraft(db, workspaceId, workflow.id, fanOutJoin),
     ]);
 
     expect(published.map((row) => row?.version).sort()).toEqual([1, 2]);
@@ -113,7 +113,7 @@ describe('engine queries', () => {
       name: 'Events',
       draftGraph: fanOutJoin,
     });
-    const version = await publishDraft(db, workspaceId, workflow.id);
+    const version = await publishDraft(db, workspaceId, workflow.id, fanOutJoin);
     const run = await insertRun(db, workspaceId, {
       workflowVersionId: version!.id,
       triggerPayload: fanOutJoinPayload,
@@ -135,6 +135,21 @@ describe('engine queries', () => {
 
     const events = await listRunEvents(db, workspaceId, run.id, 0);
     expect(events.map((event) => event.seq)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+  });
+
+  it('publishes the graph argument, not a later draft', async () => {
+    const workspaceId = await workspace();
+    const workflow = await insertWorkflow(db, workspaceId, {
+      name: 'Validated snapshot',
+      draftGraph: fanOutJoin,
+    });
+    await saveDraft(db, workspaceId, workflow.id, emptyGraph);
+
+    const version = await publishDraft(db, workspaceId, workflow.id, fanOutJoin);
+
+    expect(version?.graph).toEqual(fanOutJoin);
+    const stored = await findWorkflow(db, workspaceId, workflow.id);
+    expect(stored?.draftGraph).toEqual(emptyGraph);
   });
 
   it('scopes findWorkflow by workspace and saveDraft replaces the draft', async () => {
