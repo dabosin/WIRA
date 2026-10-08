@@ -9,6 +9,7 @@
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1146.0",
+    "@hatchet-dev/typescript-sdk": "1.36.0",
     "zod": "^4.6.5"
   },
   "devDependencies": {
