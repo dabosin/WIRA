@@ -13,8 +13,10 @@
     "db:seed": "tsx --env-file-if-exists=../../.env.local src/scripts/seed.ts"
   },
   "dependencies": {
+    "@wira/contracts": "workspace:*",
     "drizzle-orm": "^0.45.3",
     "postgres": "^3.4.9",
+    "uuid": "^14.0.2",
     "zod": "^4.6.5"
   },
   "devDependencies": {
