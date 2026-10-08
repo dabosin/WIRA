@@ -2,13 +2,13 @@
 
 - **Date:** 2026-10-08
 - **Milestone:** M1 Engine core, Track A (local, no auth)
-- **Status:** Draft
+- **Status:** Approved
 
 ## Goal
 
 The thinnest path through the whole engine: a workflow graph is saved as a draft, published as an immutable version, run by a Hatchet interpreter, and inspected through the API. It proves the risky part (durable child spawning in Hatchet, with our own run, step and event records) on the simplest graph, before later tracks add retries, claim-check, live streaming and real nodes.
 
-**Done when:** an integration test publishes the `fanOutJoin` fixture through the API, starts a run, and reads back a succeeded run whose steps hold the expected outputs and whose events arrive in order; the `failingBranch` fixture produces a failed run in which the downstream node never started; the replay check (section 4) passes; `pnpm typecheck`, `pnpm lint`, `pnpm test` and `pnpm test:integration` pass.
+**Done when:** an integration test publishes the `fanOutJoin` fixture through the API, starts a run, and reads back a succeeded run whose steps hold the expected outputs and whose events arrive in order; the `failingBranch` fixture produces a failed run in which the failed node's descendant never started; the replay check (section 4) passes; `pnpm typecheck`, `pnpm lint`, `pnpm test` and `pnpm test:integration` pass.
 
 ## Scope
 
@@ -45,7 +45,7 @@ The Notion data model page says IDs are UUIDv7, while `workspaces` uses `default
 
 ### 1. Contracts (`packages/contracts`)
 
-All schemas are Zod; JSON Schema is derived with `z.toJSONSchema`.
+All schemas are Zod; JSON Schema is derived with `z.toJSONSchema`. Free-form data (node parameters, trigger payloads, node inputs and outputs) uses `JsonObject = z.record(z.string(), z.json())` rather than `unknown`: it is stored as JSONB and passed through Hatchet, whose task inputs and outputs must be JSON objects.
 
 **`workflow/graph.ts`**
 
@@ -136,7 +136,7 @@ The API never reads run state from Hatchet.
 
 **Errors.** `NotFoundError` exists in `core`. Track A adds `InvalidGraphError` (422, carries a list of issues) and maps both in the existing error handler. The 413 comes from Fastify's body limit on the run route.
 
-**Config.** `HATCHET_CLIENT_TOKEN` becomes required in the API and worker configs, validated at startup. `.env.example` and the worker's `AGENTS.md` drop "optional until M1".
+**Config.** `HATCHET_CLIENT_TOKEN` becomes required in the API and worker configs, validated at startup, alongside `HATCHET_CLIENT_TLS_STRATEGY` (`tls`, `mtls` or `none`; default `tls`, and `.env.example` sets `none` for Hatchet Lite). Both are passed to `HatchetClient.init` explicitly. `.env.example` and the worker's `AGENTS.md` drop "optional until M1".
 
 ### 4. Engine logic (`packages/core/src/engine/`)
 
@@ -150,9 +150,9 @@ Framework-free and browser-safe, so M2's editor can reuse the validation.
 - every node reachable from the trigger;
 - every `type@typeVersion` is a known definition, and its `parameters` parse against the definition's schema.
 
-**`executeGraph(graph, triggerPayload, spawn)`** schedules a valid graph. `spawn(node, inputs)` returns the node's output or throws. Each node gets one memoized promise that awaits its upstream nodes' promises, then calls `spawn`. The result awaits all node promises. A node starts as soon as all of its own upstream nodes finish; independent branches run in parallel; nothing uses `Promise.race`.
+**`executeGraph(graph, spawn)`** schedules a valid graph. `spawn(node, inputs)` returns the node's output or throws. Each node gets one memoized promise that awaits its upstream nodes' promises, then calls `spawn`. The result awaits all node promises. A node starts as soon as all of its own upstream nodes finish; independent branches run in parallel; nothing uses `Promise.race`. The trigger payload doesn't pass through `executeGraph`; the worker's `spawn` adds it to every `run-node` input.
 
-On the first failure, nodes that haven't started don't start; in-flight nodes are awaited; the result is a failure naming the failed node. On success, the result holds each node's output.
+When a node fails, its descendants are skipped (no step is created for them) and independent branches carry on. The result is `failed`, naming the failed nodes, if any node failed; otherwise `succeeded` with each node's output. Whether a node runs therefore depends only on its own ancestors' results, never on which branch finished first, which keeps the set of spawns identical on replay. (A "stop everything on the first failure" rule would depend on completion order, which can differ on replay.)
 
 `executeGraph` runs inside a durable task, so it must be deterministic: no clock, randomness, I/O or iteration over anything whose order can vary. Its only effects go through `spawn`.
 
@@ -165,26 +165,30 @@ On the first failure, nodes that haven't started don't start; in-flight nodes ar
 
 **Hatchet tasks** (`src/hatchet/`, the only files importing the Hatchet SDK):
 
-- `interpreter` (durable task). Input `InterpreterInput`. Calls `start-run`, then `executeGraph` with a `spawn` that calls `runNode.run(..., { key: node.id })`, then `finish-run` with the outcome. It does no I/O and nothing non-deterministic itself, as Hatchet requires of durable tasks.
+- `interpreter` (durable task, `executionTimeout: '1h'`; Hatchet's default is 60 s). Input `InterpreterInput`. Calls `start-run`, then `executeGraph` with a `spawn` that calls `ctx.spawnChild(runNode, input, { key: 'node:' + node.id })`, then `finish-run` with the outcome. It does no I/O and nothing non-deterministic itself, as Hatchet requires of durable tasks. The key must go through `ctx.spawnChild`'s `key` option: in SDK 1.36, `task.run(input, { childKey })` inside a durable task forwards to the durable context, which reads only `key`, so the `childKey` would be dropped.
 - `start-run`: sets the run to `running` with `started_at`, emits `run.started`.
 - `run-node`: inserts or updates the step (`running`, `attempt`, `input`), emits `step.started`; looks up the node in the registry, parses parameters, calls the implementation, parses the output; writes `succeeded` with the output and emits `step.succeeded`, returning the output. On error, writes `failed` with the error, emits `step.failed`, and throws `NonRetryableError`.
 - `finish-run`: sets `succeeded` or `failed` with `finished_at` and the error, emits `run.succeeded` or `run.failed`.
 
-The stable `key: node.id` gives every child an identity that doesn't depend on spawn order, which can change on replay because completion order can.
+The stable key gives every child an identity that doesn't depend on spawn order, which can change on replay because completion order can.
 
-**Nodes** (`src/nodes/`): `registry.ts` maps `type@version` to definition and implementation; `manual-trigger.ts` and `transform.ts` with tests. An implementation is `(parameters, inputs, ctx) => Promise<output>`, `ctx = { workspaceId, runId, stepId }`. Implementations don't import Hatchet. They throw `PermanentNodeError` or `RetryableNodeError` from `core`; in Track A, `run-node` maps both to `NonRetryableError`, and Track B adds retries.
+The step logic of `run-node` lives in `src/steps/execute-step.ts` behind a `StepStore` interface, so it is unit-tested without Hatchet or Postgres; the task file only maps errors to `NonRetryableError`.
 
-**Startup.** `main.ts` connects to Hatchet, registers the four tasks on one worker, and keeps the existing S3 check and signal handling.
+**Nodes** (`src/nodes/`): `registry.ts` maps `type@version` to definition and implementation; `manual-trigger.ts` and `transform.ts` with tests. An implementation is `(parameters, inputs, ctx) => Promise<output>`, `ctx = { workspaceId, runId, stepId, triggerPayload }`. Implementations don't import Hatchet. They throw `PermanentNodeError` or `RetryableNodeError` from `core`; in Track A, `run-node` maps both to `NonRetryableError`, and Track B adds retries.
+
+**Startup.** `main.ts` connects to Postgres (`DATABASE_URL` joins the worker config) and Hatchet, registers the four tasks on one worker, logs `[worker] ready` once the worker is registered, and stops the worker and closes the database on `SIGINT` and `SIGTERM`.
 
 ### 6. Replay check
 
-The first implementation task, before anything else is built on Hatchet. Against Hatchet Lite `v0.110.7` and the current TypeScript SDK (`1.36.0` at the time of writing; confirm the two are compatible first):
+The first implementation task, before anything else is built on Hatchet. SDK `1.36.0` requires engine `v0.80.0` or later for durable eviction (`MinEngineVersion.DURABLE_EVICTION`); Hatchet Lite is pinned at `v0.110.7`.
 
-1. A durable parent spawns two keyed children; the second-spawned child finishes first.
-2. The worker is killed while the parent waits on a third, downstream child, then restarted.
-3. Pass: the parent resumes, neither of the first two children runs again, and each result is matched to the right child.
+An integration test registers a durable parent with a 2-second eviction TTL and three children, all in the test process:
 
-If it can be automated reliably, it stays as an integration test; otherwise it becomes a documented manual check with the observed result recorded here. If it fails, the fallback is to keep per-node scheduling but serialize spawns in a fixed order, and to record the change in a new ADR.
+1. The parent spawns `slow` (4 s) and then `fast` (0.5 s) with keys, so the second-spawned child finishes first.
+2. It then spawns `join` (4 s) with both results. While it waits, the TTL evicts it; when `join` finishes, Hatchet restores it and replays the event log.
+3. Pass: the parent returns `{ slow: 'slow', fast: 'fast', join: 'slow+fast' }`, each child ran exactly once, and no `NonDeterminismError` was raised.
+
+Eviction forces a real replay without killing the worker. If the check fails, the fallback is to keep per-node scheduling but serialize spawns in a fixed order, and to record the change in a new ADR.
 
 ## Testing
 
@@ -192,7 +196,7 @@ If it can be automated reliably, it stays as an integration test; otherwise it b
 
 - Contract schemas: valid and invalid graphs, events, run input.
 - `validateGraph`: one case per rule in section 4.
-- `executeGraph` with a fake `spawn`: both branches start before either finishes; `join` starts only after both; its inputs are keyed by upstream id; after a failure no new node starts and in-flight nodes are awaited.
+- `executeGraph` with a fake `spawn`: both branches start before either finishes; `join` starts only after both; its inputs are keyed by upstream id; a failure skips the failed node's descendants while an independent branch still runs.
 - `manual-trigger` and `transform`: success, a missing pointer, invalid parameters.
 - API routes with fake repos and launcher: create, save draft, publish (201, 422 with issues), start run (202, 404, 413, 503 when launching fails), read run and events.
 
@@ -200,8 +204,8 @@ If it can be automated reliably, it stays as an integration test; otherwise it b
 
 - Two concurrent publishes of one workflow get versions 1 and 2.
 - Concurrent event writes for one run get `seq` 1..n with no gaps or duplicates.
-- End to end: the API and worker run in-process against Hatchet Lite. Publish `fanOutJoin`, start a run, poll `GET /runs/:id` until it finishes: run `succeeded`, four steps `succeeded`, `join` output `{ first, email }`, events in `seq` order starting with `run.started` and ending with `run.succeeded`. Then `failingBranch`: run `failed`, `contact` `failed`, no `join` step.
-- The replay check, if automated.
+- End to end, in a new `e2e` workspace package: the test starts the API and the worker as child processes (apps can't import each other) and talks to the API over HTTP. Publish `fanOutJoin`, start a run, poll `GET /runs/:id` until it finishes: run `succeeded`, four steps `succeeded`, `join` output `{ first, email }`, events in `seq` order starting with `run.started` and ending with `run.succeeded`. Then `failingBranch`: run `failed`, `contact` `failed`, `name` `succeeded`, no `join` step.
+- The replay check (section 6).
 
 ## Risks
 
