@@ -1,0 +1,156 @@
+import { randomUUID } from 'node:crypto';
+import type { JsonObject, WorkflowGraph, WorkflowNode } from '@wira/contracts';
+import { inArray } from 'drizzle-orm';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { createDb } from '../client';
+import { runMigrations } from '../migrate';
+import { appendRunEvent, insertRun, listRunEvents } from './runs';
+import { findWorkflow, insertWorkflow, publishDraft, saveDraft } from './workflows';
+import { ensureWorkspace } from './workspaces';
+import { runEvents, runs, steps, workflowVersions, workflows, workspaces } from '../schema/index';
+
+const trigger: WorkflowNode = {
+  id: 'trigger',
+  type: 'manual-trigger',
+  typeVersion: 1,
+  parameters: {},
+};
+
+const name: WorkflowNode = {
+  id: 'name',
+  type: 'transform',
+  typeVersion: 1,
+  parameters: { fields: { first: '/trigger/firstName', last: '/trigger/lastName' } },
+};
+
+const contact: WorkflowNode = {
+  id: 'contact',
+  type: 'transform',
+  typeVersion: 1,
+  parameters: { fields: { email: '/trigger/email' } },
+};
+
+const join: WorkflowNode = {
+  id: 'join',
+  type: 'transform',
+  typeVersion: 1,
+  parameters: { fields: { first: '/name/first', email: '/contact/email' } },
+};
+
+const fanOutJoin: WorkflowGraph = {
+  formatVersion: 1,
+  nodes: [trigger, name, contact, join],
+  edges: [
+    { id: 'e1', source: 'trigger', target: 'name' },
+    { id: 'e2', source: 'trigger', target: 'contact' },
+    { id: 'e3', source: 'name', target: 'join' },
+    { id: 'e4', source: 'contact', target: 'join' },
+  ],
+};
+
+const fanOutJoinPayload: JsonObject = {
+  firstName: 'Ada',
+  lastName: 'Lovelace',
+  email: 'ada@example.com',
+};
+
+const emptyGraph: WorkflowGraph = {
+  formatVersion: 1,
+  nodes: [],
+  edges: [],
+};
+
+const url = process.env.DATABASE_URL;
+if (!url) {
+  throw new Error('DATABASE_URL is required; copy the variables from .env.example into .env.local');
+}
+
+const { db, close } = createDb(url);
+const createdIds: string[] = [];
+
+async function workspace(): Promise<string> {
+  const id = randomUUID();
+  createdIds.push(id);
+  await ensureWorkspace(db, { id, name: 'Test workspace' });
+  return id;
+}
+
+beforeAll(async () => {
+  await runMigrations(db);
+});
+
+afterAll(async () => {
+  if (createdIds.length > 0) {
+    await db.delete(runEvents).where(inArray(runEvents.workspaceId, createdIds));
+    await db.delete(steps).where(inArray(steps.workspaceId, createdIds));
+    await db.delete(runs).where(inArray(runs.workspaceId, createdIds));
+    await db.delete(workflowVersions).where(inArray(workflowVersions.workspaceId, createdIds));
+    await db.delete(workflows).where(inArray(workflows.workspaceId, createdIds));
+    await db.delete(workspaces).where(inArray(workspaces.id, createdIds));
+  }
+  await close();
+});
+
+describe('engine queries', () => {
+  it('gives concurrent publishes two version numbers', async () => {
+    const workspaceId = await workspace();
+    const workflow = await insertWorkflow(db, workspaceId, {
+      name: 'Concurrent',
+      draftGraph: fanOutJoin,
+    });
+
+    const published = await Promise.all([
+      publishDraft(db, workspaceId, workflow.id),
+      publishDraft(db, workspaceId, workflow.id),
+    ]);
+
+    expect(published.map((row) => row?.version).sort()).toEqual([1, 2]);
+  });
+
+  it('numbers concurrent events without gaps', async () => {
+    const workspaceId = await workspace();
+    const workflow = await insertWorkflow(db, workspaceId, {
+      name: 'Events',
+      draftGraph: fanOutJoin,
+    });
+    const version = await publishDraft(db, workspaceId, workflow.id);
+    const run = await insertRun(db, workspaceId, {
+      workflowVersionId: version!.id,
+      triggerPayload: fanOutJoinPayload,
+    });
+
+    await Promise.all(
+      Array.from({ length: 10 }, () =>
+        appendRunEvent(db, workspaceId, {
+          runId: run.id,
+          stepId: null,
+          payload: {
+            type: 'run.started',
+            runId: run.id,
+            occurredAt: '2026-10-08T00:00:00.000Z',
+          },
+        }),
+      ),
+    );
+
+    const events = await listRunEvents(db, workspaceId, run.id, 0);
+    expect(events.map((event) => event.seq)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+  });
+
+  it('scopes findWorkflow by workspace and saveDraft replaces the draft', async () => {
+    const firstWorkspaceId = await workspace();
+    const secondWorkspaceId = await workspace();
+    const workflow = await insertWorkflow(db, firstWorkspaceId, {
+      name: 'Scoped',
+      draftGraph: fanOutJoin,
+    });
+
+    expect(await findWorkflow(db, secondWorkspaceId, workflow.id)).toBeUndefined();
+
+    const updated = await saveDraft(db, firstWorkspaceId, workflow.id, emptyGraph);
+    expect(updated?.draftGraph).toEqual(emptyGraph);
+
+    const found = await findWorkflow(db, firstWorkspaceId, workflow.id);
+    expect(found?.draftGraph).toEqual(emptyGraph);
+  });
+});
