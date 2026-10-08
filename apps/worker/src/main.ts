@@ -1,15 +1,36 @@
+import { createDb } from '@wira/db';
 import { loadWorkerConfig } from './config';
+import { createHatchetClient } from './hatchet/client';
+import { createWorkerTasks } from './hatchet/tasks';
+import { workerNodeRegistry } from './nodes/registry';
+import { createDbStepStore } from './steps/db-step-store';
 
 const config = loadWorkerConfig();
-const hatchet = config.HATCHET_CLIENT_TOKEN ? 'token set' : 'not configured (needed from M1)';
-console.info(`[worker] ready; bucket ${config.S3_BUCKET}; Hatchet ${hatchet}`);
+const { db, close } = createDb(config.DATABASE_URL);
+const hatchet = createHatchetClient({
+  token: config.HATCHET_CLIENT_TOKEN,
+  tlsStrategy: config.HATCHET_CLIENT_TLS_STRATEGY,
+});
+const tasks = createWorkerTasks(hatchet, {
+  store: createDbStepStore(db),
+  registry: workerNodeRegistry,
+});
 
-const keepAlive = setInterval(() => {}, 60_000);
+const worker = await hatchet.worker('wira', {
+  workflows: [tasks.interpreter, tasks.startRun, tasks.runNode, tasks.finishRun],
+  slots: 100,
+});
 
-function shutdown(signal: NodeJS.Signals): void {
+async function shutdown(signal: NodeJS.Signals): Promise<void> {
   console.info(`[worker] ${signal} received, shutting down`);
-  clearInterval(keepAlive);
+  await worker.stop();
+  await close();
+  process.exit(0);
 }
 
 process.once('SIGINT', shutdown);
 process.once('SIGTERM', shutdown);
+
+void worker.start();
+await worker.waitUntilReady();
+console.info(`[worker] ready; bucket ${config.S3_BUCKET}`);
