@@ -7,4 +7,6 @@ Drizzle schema, migrations, seed and queries. The only package that talks to Pos
 - `pnpm db:generate` creates a migration in `drizzle/`; read and explain the SQL before committing.
 - `pnpm db:migrate` and `pnpm db:seed` load the root `.env.local`. The seed is safe to run repeatedly.
 - `workspaces` is the tenant root and has no `workspace_id`. Every other business table has `workspace_id uuid not null references workspaces(id)` with an index.
+- Primary keys on business tables use `newId()` (UUIDv7) through `idColumn()` in `src/schema/id.ts`; `workspaces.id` still defaults to v4 in the database.
+- `publishDraft` and `appendRunEvent` are the only queries that increment version and event-sequence counters (`workflows.latest_version`, `runs.last_event_seq`).
 - Integration tests (`*.int.test.ts`) need `docker compose up -d` and run with `pnpm test:integration`.

@@ -15,11 +15,14 @@ alwaysApply: false
 - JSONB columns are typed with `$type<...>()` using types derived from `packages/contracts`.
 - Large payloads are stored as `s3://` references, not as JSONB blobs.
 - Check Drizzle syntax with Context7 before using an API you have not seen in this repo.
+- New tables take ids from `newId()` (UUIDv7, generated in Node) via `idColumn()` in `schema/id.ts`. `workspaces` keeps its v4 `defaultRandom()` default. Order rows by `created_at` or `seq`, never by id alone.
 
 ```typescript
 // ✅ GOOD
+import { idColumn } from './id';
+
 export const workflows = pgTable('workflows', {
-  id: uuid('id').primaryKey().defaultRandom(),
+  id: idColumn(),
   workspaceId: uuid('workspace_id').notNull().references(() => workspaces.id),
   name: text('name').notNull(),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
