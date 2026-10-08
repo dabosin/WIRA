@@ -1,0 +1,114 @@
+import type { GraphIssue, NodeDefinition, WorkflowGraph } from '@wira/contracts';
+
+export function validateGraph(
+  graph: WorkflowGraph,
+  definitions: readonly NodeDefinition[],
+): GraphIssue[] {
+  const issues: GraphIssue[] = [];
+  const nodes = new Map<string, WorkflowGraph['nodes'][number]>();
+
+  for (const node of graph.nodes) {
+    if (nodes.has(node.id)) {
+      issues.push({
+        code: 'duplicate_id',
+        message: `duplicate node id ${node.id}`,
+        nodeId: node.id,
+      });
+    }
+    nodes.set(node.id, node);
+  }
+
+  const edgeKey = new Set<string>();
+  for (const edge of graph.edges) {
+    if (edge.source === edge.target) {
+      issues.push({ code: 'cycle', message: `self-loop ${edge.id}`, edgeId: edge.id });
+    }
+    const key = `${edge.source}->${edge.target}`;
+    if (edgeKey.has(key)) {
+      issues.push({ code: 'duplicate_edge', message: `duplicate edge ${key}`, edgeId: edge.id });
+    }
+    edgeKey.add(key);
+    if (!nodes.has(edge.source) || !nodes.has(edge.target)) {
+      issues.push({
+        code: 'dangling_edge',
+        message: `edge ${edge.id} references a missing node`,
+        edgeId: edge.id,
+      });
+    }
+  }
+
+  const triggers = graph.nodes.filter((node) => {
+    const definition = definitions.find(
+      (item) => item.type === node.type && item.version === node.typeVersion,
+    );
+    return definition?.kind === 'trigger';
+  });
+  if (triggers.length !== 1) {
+    issues.push({
+      code: 'trigger_count',
+      message: `expected exactly one trigger, found ${triggers.length}`,
+    });
+  }
+
+  for (const node of graph.nodes) {
+    const definition = definitions.find(
+      (item) => item.type === node.type && item.version === node.typeVersion,
+    );
+    if (!definition) {
+      issues.push({
+        code: 'unknown_node',
+        message: `unknown node ${node.type}@${node.typeVersion}`,
+        nodeId: node.id,
+      });
+      continue;
+    }
+    if (!definition.parameters.safeParse(node.parameters).success) {
+      issues.push({
+        code: 'invalid_parameters',
+        message: `invalid parameters for ${node.id}`,
+        nodeId: node.id,
+      });
+    }
+  }
+
+  const incoming = new Map<string, string[]>();
+  for (const node of graph.nodes) incoming.set(node.id, []);
+  for (const edge of graph.edges) incoming.get(edge.target)?.push(edge.source);
+
+  const trigger = triggers[0];
+  if (trigger && incoming.get(trigger.id)?.length) {
+    issues.push({
+      code: 'trigger_incoming',
+      message: 'the trigger has an incoming edge',
+      nodeId: trigger.id,
+    });
+  }
+
+  const visiting = new Set<string>();
+  const visited = new Set<string>();
+  const reachable = new Set<string>();
+
+  function walk(id: string): void {
+    if (visiting.has(id)) {
+      issues.push({ code: 'cycle', message: `cycle at ${id}`, nodeId: id });
+      return;
+    }
+    if (visited.has(id)) return;
+    visiting.add(id);
+    for (const edge of graph.edges) {
+      if (edge.source === id) walk(edge.target);
+    }
+    visiting.delete(id);
+    visited.add(id);
+    reachable.add(id);
+  }
+
+  if (trigger) walk(trigger.id);
+  for (const node of graph.nodes) {
+    if (trigger && !reachable.has(node.id)) {
+      issues.push({ code: 'unreachable', message: `${node.id} is not reachable`, nodeId: node.id });
+    }
+  }
+
+  return issues;
+}
