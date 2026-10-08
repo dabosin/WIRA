@@ -2,11 +2,19 @@ import { createLocalPrincipal } from '@wira/core';
 import { createDb } from '@wira/db';
 import { buildApp } from './app';
 import { loadApiConfig } from './config';
+import { createHatchetClient } from './hatchet/client';
+import { createHatchetRunLauncher } from './hatchet/launcher';
+import { createRunRepo } from './modules/runs/repo';
 import { createWorkflowRepo } from './modules/workflows/repo';
 import { createWorkspaceRepo } from './modules/workspaces/repo';
 
 const config = loadApiConfig();
 const { db, close } = createDb(config.DATABASE_URL);
+
+const hatchet = createHatchetClient({
+  token: config.HATCHET_CLIENT_TOKEN,
+  tlsStrategy: config.HATCHET_CLIENT_TLS_STRATEGY,
+});
 
 const app = buildApp({
   principal: createLocalPrincipal({
@@ -15,6 +23,8 @@ const app = buildApp({
   }),
   workspaceRepo: createWorkspaceRepo(db),
   workflowRepo: createWorkflowRepo(db),
+  runRepo: createRunRepo(db),
+  runLauncher: createHatchetRunLauncher(hatchet),
   logger: true,
 });
 

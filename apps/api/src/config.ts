@@ -10,6 +10,8 @@ const ApiConfigSchema = z.object({
   API_PORT: z.coerce.number().int().min(1).max(65535).default(3001),
   LOCAL_USER_ID: z.uuid(),
   LOCAL_WORKSPACE_ID: z.uuid(),
+  HATCHET_CLIENT_TOKEN: z.string().min(1),
+  HATCHET_CLIENT_TLS_STRATEGY: z.enum(['tls', 'mtls', 'none']).default('tls'),
 });
 
 export type ApiConfig = z.infer<typeof ApiConfigSchema>;

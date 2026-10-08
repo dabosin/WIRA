@@ -1,0 +1,51 @@
+import type { JsonObject } from '@wira/contracts';
+import {
+  findRun,
+  findVersion,
+  insertRun,
+  listRunEvents,
+  listSteps,
+  markRunFinished,
+  setRunHatchetId,
+  type Database,
+  type RunEventRow,
+  type RunRow,
+  type StepRow,
+  type WorkflowVersionRow,
+} from '@wira/db';
+
+export interface RunRepo {
+  findVersion(workspaceId: string, versionId: string): Promise<WorkflowVersionRow | undefined>;
+  insertQueued(
+    workspaceId: string,
+    input: { workflowVersionId: string; triggerPayload: JsonObject },
+  ): Promise<RunRow>;
+  setHatchetRunId(
+    workspaceId: string,
+    runId: string,
+    hatchetRunId: string,
+  ): Promise<RunRow | undefined>;
+  markLaunchFailed(workspaceId: string, runId: string): Promise<void>;
+  findRun(workspaceId: string, runId: string): Promise<RunRow | undefined>;
+  listSteps(workspaceId: string, runId: string): Promise<StepRow[]>;
+  listRunEvents(workspaceId: string, runId: string, afterSeq: number): Promise<RunEventRow[]>;
+}
+
+export function createRunRepo(db: Database): RunRepo {
+  return {
+    findVersion: (workspaceId, versionId) => findVersion(db, workspaceId, versionId),
+    insertQueued: (workspaceId, input) => insertRun(db, workspaceId, input),
+    setHatchetRunId: (workspaceId, runId, hatchetRunId) =>
+      setRunHatchetId(db, workspaceId, runId, hatchetRunId),
+    markLaunchFailed: async (workspaceId, runId) => {
+      await markRunFinished(db, workspaceId, runId, 'failed', {
+        message: 'Failed to launch the run',
+        failedNodes: [],
+      });
+    },
+    findRun: (workspaceId, runId) => findRun(db, workspaceId, runId),
+    listSteps: (workspaceId, runId) => listSteps(db, workspaceId, runId),
+    listRunEvents: (workspaceId, runId, afterSeq) =>
+      listRunEvents(db, workspaceId, runId, afterSeq),
+  };
+}

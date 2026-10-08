@@ -1,8 +1,10 @@
-import type { WorkflowGraph } from '@wira/contracts';
+import type { InterpreterInput, WorkflowGraph } from '@wira/contracts';
 import { createLocalPrincipal, fanOutJoin } from '@wira/core';
-import type { WorkflowRow, WorkflowVersionRow, WorkspaceRow } from '@wira/db';
+import type { RunEventRow, RunRow, WorkflowRow, WorkflowVersionRow, WorkspaceRow } from '@wira/db';
 import { afterEach, describe, expect, it } from 'vitest';
 import { buildApp } from './app';
+import type { RunLauncher } from './hatchet/launcher';
+import type { RunRepo } from './modules/runs/repo';
 import type { WorkflowRepo } from './modules/workflows/repo';
 import type { WorkspaceRepo } from './modules/workspaces/repo';
 
@@ -88,11 +90,89 @@ function emptyWorkflowRepo(): WorkflowRepo {
   return fakeWorkflowRepo([]);
 }
 
-function appWith(rows: WorkspaceRow[], workflowRepo: WorkflowRepo = emptyWorkflowRepo()) {
+function fakeRunRepo(workflowRepo: WorkflowRepo): RunRepo & {
+  runRows: RunRow[];
+  eventRows: RunEventRow[];
+} {
+  const runRows: RunRow[] = [];
+  const eventRows: RunEventRow[] = [];
+
+  const repo: RunRepo & { runRows: RunRow[]; eventRows: RunEventRow[] } = {
+    runRows,
+    eventRows,
+    findVersion: (wsId, versionId) => workflowRepo.findVersion(wsId, versionId),
+    insertQueued: async (wsId, input) => {
+      const row: RunRow = {
+        id: crypto.randomUUID(),
+        workspaceId: wsId,
+        workflowVersionId: input.workflowVersionId,
+        status: 'queued',
+        triggerPayload: input.triggerPayload,
+        hatchetRunId: null,
+        error: null,
+        lastEventSeq: 0,
+        startedAt: null,
+        finishedAt: null,
+        createdAt: timestamp,
+        updatedAt: timestamp,
+      };
+      runRows.push(row);
+      return row;
+    },
+    setHatchetRunId: async (wsId, runId, hatchetRunId) => {
+      const row = runRows.find((item) => item.workspaceId === wsId && item.id === runId);
+      if (!row) return undefined;
+      row.hatchetRunId = hatchetRunId;
+      row.updatedAt = timestamp;
+      return row;
+    },
+    markLaunchFailed: async (wsId, runId) => {
+      const row = runRows.find((item) => item.workspaceId === wsId && item.id === runId);
+      if (!row) return;
+      row.status = 'failed';
+      row.error = { message: 'Failed to launch the run', failedNodes: [] };
+      row.finishedAt = timestamp;
+      row.updatedAt = timestamp;
+    },
+    findRun: async (wsId, runId) =>
+      runRows.find((row) => row.workspaceId === wsId && row.id === runId),
+    listSteps: async () => [],
+    listRunEvents: async (wsId, runId, afterSeq) =>
+      eventRows
+        .filter(
+          (event) => event.workspaceId === wsId && event.runId === runId && event.seq > afterSeq,
+        )
+        .sort((a, b) => a.seq - b.seq),
+  };
+  return repo;
+}
+
+function fakeLauncher(impl?: Partial<RunLauncher>): RunLauncher & { launches: InterpreterInput[] } {
+  const launches: InterpreterInput[] = [];
+  return {
+    launches,
+    launch:
+      impl?.launch ??
+      (async (input) => {
+        launches.push(input);
+        return { hatchetRunId: 'hatchet-run-1' };
+      }),
+  };
+}
+
+function appWith(
+  rows: WorkspaceRow[],
+  workflowRepo: WorkflowRepo = emptyWorkflowRepo(),
+  options: { runRepo?: RunRepo; runLauncher?: RunLauncher } = {},
+) {
+  const runRepo = options.runRepo ?? fakeRunRepo(workflowRepo);
+  const runLauncher = options.runLauncher ?? fakeLauncher();
   return buildApp({
     principal: createLocalPrincipal({ userId, workspaceId }),
     workspaceRepo: fakeRepo(rows),
     workflowRepo,
+    runRepo,
+    runLauncher,
   });
 }
 
@@ -269,5 +349,174 @@ describe('workflows API', () => {
 
     expect(response.statusCode).toBe(201);
     expect(response.json()).toMatchObject({ version: 2 });
+  });
+});
+
+describe('runs API', () => {
+  const publishedVersionId = '00000000-0000-4000-8000-000000000010';
+
+  function workflowRepoWithPublishedVersion(): WorkflowRepo {
+    const workflowId = '00000000-0000-4000-8000-000000000011';
+    return fakeWorkflowRepo(
+      [
+        {
+          id: workflowId,
+          workspaceId,
+          name: 'Published',
+          draftGraph: fanOutJoin,
+          latestVersion: 1,
+          createdAt: timestamp,
+          updatedAt: timestamp,
+        },
+      ],
+      [
+        {
+          id: publishedVersionId,
+          workspaceId,
+          workflowId,
+          version: 1,
+          graph: fanOutJoin,
+          publishedAt: timestamp,
+          createdAt: timestamp,
+          updatedAt: timestamp,
+        },
+      ],
+    );
+  }
+
+  it('starts a run against a published version', async () => {
+    const launcher = fakeLauncher();
+    app = appWith([localWorkspace], workflowRepoWithPublishedVersion(), { runLauncher: launcher });
+
+    const response = await app.inject({
+      method: 'POST',
+      url: `/workflow-versions/${publishedVersionId}/runs`,
+      payload: { triggerPayload: { email: 'ada@example.com' } },
+    });
+
+    expect(response.statusCode).toBe(202);
+    expect(response.json()).toMatchObject({
+      status: 'queued',
+      workflowVersionId: publishedVersionId,
+      triggerPayload: { email: 'ada@example.com' },
+    });
+    expect(launcher.launches).toHaveLength(1);
+    expect(launcher.launches[0]?.graph).toEqual(fanOutJoin);
+  });
+
+  it('returns 404 for an unknown version', async () => {
+    app = appWith([localWorkspace], workflowRepoWithPublishedVersion());
+    const missingId = '00000000-0000-4000-8000-000000000099';
+
+    const response = await app.inject({
+      method: 'POST',
+      url: `/workflow-versions/${missingId}/runs`,
+      payload: { triggerPayload: {} },
+    });
+
+    expect(response.statusCode).toBe(404);
+    expect(response.json()).toMatchObject({
+      message: `WorkflowVersion ${missingId} not found`,
+    });
+  });
+
+  it('marks the run failed when launch fails', async () => {
+    const workflowRepo = workflowRepoWithPublishedVersion();
+    const runRepo = fakeRunRepo(workflowRepo);
+    const launcher = fakeLauncher({
+      launch: async () => {
+        throw new Error('hatchet unavailable');
+      },
+    });
+    app = appWith([localWorkspace], workflowRepo, { runRepo, runLauncher: launcher });
+
+    const start = await app.inject({
+      method: 'POST',
+      url: `/workflow-versions/${publishedVersionId}/runs`,
+      payload: { triggerPayload: {} },
+    });
+
+    expect(start.statusCode).toBe(503);
+    expect(start.json()).toEqual({
+      statusCode: 503,
+      error: 'Service Unavailable',
+      message: 'Failed to launch the run',
+    });
+
+    const runId = (start.json() as { id?: string }).id;
+    expect(runId).toBeUndefined();
+
+    const createdRun = runRepo.runRows[0];
+    expect(createdRun).toBeDefined();
+
+    const fetched = await app.inject({ method: 'GET', url: `/runs/${createdRun!.id}` });
+    expect(fetched.statusCode).toBe(200);
+    expect(fetched.json()).toMatchObject({ status: 'failed' });
+  });
+
+  it('rejects trigger payloads above 256 KB', async () => {
+    app = appWith([localWorkspace], workflowRepoWithPublishedVersion());
+
+    const response = await app.inject({
+      method: 'POST',
+      url: `/workflow-versions/${publishedVersionId}/runs`,
+      payload: { triggerPayload: { blob: 'x'.repeat(300_000) } },
+    });
+
+    expect(response.statusCode).toBe(413);
+    expect(response.json()).toEqual({
+      statusCode: 413,
+      error: 'Payload Too Large',
+      message: 'Trigger payload exceeds 256 KB',
+    });
+  });
+
+  it('lists run events after a sequence cursor', async () => {
+    const workflowRepo = workflowRepoWithPublishedVersion();
+    const runRepo = fakeRunRepo(workflowRepo);
+    const runId = '00000000-0000-4000-8000-000000000020';
+    runRepo.runRows.push({
+      id: runId,
+      workspaceId,
+      workflowVersionId: publishedVersionId,
+      status: 'running',
+      triggerPayload: {},
+      hatchetRunId: 'hatchet-run-1',
+      error: null,
+      lastEventSeq: 3,
+      startedAt: timestamp,
+      finishedAt: null,
+      createdAt: timestamp,
+      updatedAt: timestamp,
+    });
+    for (const seq of [1, 2, 3]) {
+      runRepo.eventRows.push({
+        id: crypto.randomUUID(),
+        workspaceId,
+        runId,
+        stepId: null,
+        seq,
+        type: 'run.started',
+        payload: {
+          type: 'run.started',
+          runId,
+          seq,
+          occurredAt: '2026-10-08T00:00:00.000Z',
+        },
+        createdAt: timestamp,
+        updatedAt: timestamp,
+      });
+    }
+
+    app = appWith([localWorkspace], workflowRepo, { runRepo });
+
+    const response = await app.inject({
+      method: 'GET',
+      url: `/runs/${runId}/events?after=1`,
+    });
+
+    expect(response.statusCode).toBe(200);
+    const body = response.json() as Array<{ seq: number }>;
+    expect(body.map((event) => event.seq)).toEqual([2, 3]);
   });
 });

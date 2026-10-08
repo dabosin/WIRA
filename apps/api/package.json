@@ -9,6 +9,7 @@
   },
   "dependencies": {
     "@fastify/type-provider-zod": "^1.0.0",
+    "@hatchet-dev/typescript-sdk": "1.36.0",
     "@wira/contracts": "workspace:*",
     "@wira/core": "workspace:*",
     "@wira/db": "workspace:*",

@@ -1,6 +1,6 @@
 import { hasZodFastifySchemaValidationErrors } from '@fastify/type-provider-zod';
 import type { ErrorResponse, InvalidGraphResponse } from '@wira/contracts';
-import { InvalidGraphError, NotFoundError } from '@wira/core';
+import { InvalidGraphError, LaunchError, NotFoundError } from '@wira/core';
 import type { FastifyInstance } from 'fastify';
 
 export function registerErrorHandler(app: FastifyInstance): void {
@@ -27,6 +27,27 @@ export function registerErrorHandler(app: FastifyInstance): void {
         issues: error.issues,
       };
       return reply.code(422).send(body);
+    }
+
+    if (
+      typeof error === 'object' &&
+      error !== null &&
+      'statusCode' in error &&
+      error.statusCode === 413
+    ) {
+      return reply.code(413).send({
+        statusCode: 413,
+        error: 'Payload Too Large',
+        message: 'Trigger payload exceeds 256 KB',
+      });
+    }
+
+    if (error instanceof LaunchError) {
+      return reply.code(503).send({
+        statusCode: 503,
+        error: 'Service Unavailable',
+        message: error.message,
+      });
     }
 
     request.log.error({ err: error }, 'Unhandled error');
