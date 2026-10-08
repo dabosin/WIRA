@@ -132,6 +132,15 @@ importers:
       '@hatchet-dev/typescript-sdk':
         specifier: 1.36.0
         version: 1.36.0(@grpc/grpc-js@1.14.5)(zod@4.6.5)
+      '@wira/contracts':
+        specifier: workspace:*
+        version: link:../../packages/contracts
+      '@wira/core':
+        specifier: workspace:*
+        version: link:../../packages/core
+      '@wira/db':
+        specifier: workspace:*
+        version: link:../../packages/db
       zod:
         specifier: ^4.6.5
         version: 4.6.5
