@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { DomainError, NotFoundError } from './errors';
+import {
+  DomainError,
+  InvalidGraphError,
+  LaunchError,
+  NotFoundError,
+  PermanentNodeError,
+  RetryableNodeError,
+} from './errors';
 
 describe('NotFoundError', () => {
   it('is a DomainError carrying the resource and id', () => {
@@ -10,5 +17,20 @@ describe('NotFoundError', () => {
     expect(error.resource).toBe('Workspace');
     expect(error.id).toBe('abc');
     expect(error.message).toBe('Workspace abc not found');
+  });
+});
+
+describe('engine errors', () => {
+  it('carries graph issues', () => {
+    const issues = [{ code: 'cycle', message: 'cycle' }];
+    const error = new InvalidGraphError(issues);
+    expect(error.code).toBe('invalid_graph');
+    expect(error.issues).toEqual(issues);
+  });
+
+  it('distinguishes permanent and retryable node failures', () => {
+    expect(new PermanentNodeError('bad pointer').code).toBe('permanent_node_error');
+    expect(new RetryableNodeError('rate limit').code).toBe('retryable_node_error');
+    expect(new LaunchError().code).toBe('launch_failed');
   });
 });
