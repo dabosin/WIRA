@@ -1,0 +1,73 @@
+@import 'tailwindcss';
+@import 'tw-animate-css';
+
+@theme inline {
+  --font-sans:
+    ui-sans-serif, system-ui, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji', 'Segoe UI Symbol';
+
+  --color-surface-app: var(--surface-app);
+  --color-surface-raised: var(--surface-raised);
+  --color-surface-muted: var(--surface-muted);
+  --color-label-primary: var(--label-primary);
+  --color-label-secondary: var(--label-secondary);
+  --color-label-tertiary: var(--label-tertiary);
+  --color-label-inverse: var(--label-inverse);
+  --color-accent: var(--accent);
+  --color-accent-hover: var(--accent-hover);
+  --color-accent-muted: var(--accent-muted);
+  --color-stroke: var(--stroke);
+  --color-stroke-strong: var(--stroke-strong);
+  --color-danger: var(--danger);
+  --color-success: var(--success);
+  --color-canvas-background: var(--canvas-background);
+
+  --shadow-node: var(--node-shadow);
+  --shadow-overlay: var(--overlay-shadow);
+
+  --radius-control: 6px;
+  --radius-card: 10px;
+}
+
+:root {
+  --surface-app: #f8fafc;
+  --surface-raised: #ffffff;
+  --surface-muted: #f1f5f9;
+  --label-primary: #0f172a;
+  --label-secondary: #64748b;
+  --label-tertiary: #94a3b8;
+  --label-inverse: #ffffff;
+  --accent: #003566;
+  --accent-hover: #002847;
+  --accent-muted: #e6eef5;
+  --stroke: #e2e8f0;
+  --stroke-strong: #cbd5e1;
+  --danger: #ef4444;
+  --success: #10b981;
+
+  --canvas-background: #eceef2;
+  --canvas-dot: #cbd5e1;
+  --canvas-edge: #94a3b8;
+  --node-border: color-mix(in srgb, var(--accent) 14%, var(--stroke-strong));
+  --node-surface: linear-gradient(
+    165deg,
+    #ffffff 0%,
+    color-mix(in srgb, var(--accent-muted) 70%, #ffffff) 52%,
+    color-mix(in srgb, var(--stroke) 55%, #ffffff) 100%
+  );
+  --node-shadow:
+    0 0 0 3px color-mix(in srgb, var(--accent) 16%, transparent),
+    0 2px 10px color-mix(in srgb, var(--accent) 14%, transparent);
+  --overlay-shadow: 0 8px 24px rgb(15 23 42 / 0.12);
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+
+  body {
+    @apply bg-surface-app font-sans text-label-primary antialiased;
+  }
+}
