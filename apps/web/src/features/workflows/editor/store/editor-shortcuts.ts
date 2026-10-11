@@ -26,6 +26,8 @@ export function useEditorShortcuts(): void {
       if (event.defaultPrevented || isTextInput(event.target)) return;
       const action = shortcutFor(event);
       if (!action) return;
+      // A modal dialog is open: undoing the document underneath it would be surprising.
+      if (store.getState().ui.pendingDeleteNodeId !== null) return;
       event.preventDefault();
       store.getState()[action]();
     }
