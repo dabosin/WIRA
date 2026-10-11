@@ -2119,7 +2119,7 @@ export function attachedPosition(document: EditorDocument, target: AddTarget): X
 
 export function freePosition(document: EditorDocument): XYPosition {
   const positions = Object.values(document.positions);
-  if (positions.length === 0) return ORIGIN;
+  if (positions.length === 0) return { x: 0, y: 0 };
   return {
     x: Math.max(...positions.map((position) => position.x)) + NODE_WIDTH + COLUMN_GAP,
     y: Math.min(...positions.map((position) => position.y)),
