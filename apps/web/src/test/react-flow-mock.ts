@@ -7,7 +7,15 @@ class ResizeObserverMock {
 
   observe(target: Element): void {
     setTimeout(() => {
-      this.callback([{ target } as ResizeObserverEntry], this as unknown as ResizeObserver);
+      const element = target as HTMLElement;
+      const contentRect = {
+        width: Number.parseFloat(element.style.width) || 1,
+        height: Number.parseFloat(element.style.height) || 1,
+      };
+      this.callback(
+        [{ target, contentRect } as ResizeObserverEntry],
+        this as unknown as ResizeObserver,
+      );
     }, 0);
   }
 

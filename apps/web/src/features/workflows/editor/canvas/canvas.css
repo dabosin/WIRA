@@ -1,0 +1,31 @@
+.react-flow.workflow-canvas {
+  --xy-background-color: var(--canvas-background);
+  --xy-background-pattern-color: var(--canvas-dot);
+  --xy-edge-stroke: var(--canvas-edge);
+  --xy-edge-stroke-selected: var(--accent);
+  --xy-edge-stroke-width: 1.5;
+  --xy-connectionline-stroke: var(--accent);
+  --xy-connectionline-stroke-width: 1.5;
+  --xy-handle-background-color: var(--surface-raised);
+  --xy-handle-border-color: var(--stroke-strong);
+}
+
+.workflow-canvas .workflow-handle {
+  width: 10px;
+  height: 10px;
+  border-width: 1.5px;
+}
+
+.workflow-canvas .workflow-handle.connectingto,
+.workflow-canvas .workflow-handle.valid {
+  border-color: var(--accent);
+}
+
+.workflow-canvas .add-node-anchor {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.workflow-canvas .add-node-edge {
+  stroke-dasharray: 4 4;
+}
