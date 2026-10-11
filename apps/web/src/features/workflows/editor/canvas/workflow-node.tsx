@@ -5,7 +5,6 @@ import { cn } from '../../../../lib/cn';
 import { getNodePresentation } from '../catalog';
 import { handleFraction } from '../model/geometry';
 import { getNodeSpec } from '../model/node-specs';
-import { branchLabel } from '../model/outputs';
 import type { WorkflowFlowNode } from '../store/build-view';
 import { useEditorStore } from '../store/editor-store-context';
 import { NodeCard } from './node-card';
@@ -20,7 +19,7 @@ export function WorkflowNode({ id, data, selected }: NodeProps<WorkflowFlowNode>
       {spec.deletable ? (
         <div
           className={cn(
-            'absolute bottom-full left-0 pb-1 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100',
+            'absolute right-0 bottom-full pb-1 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100',
             selected && 'opacity-100',
           )}
         >
@@ -41,29 +40,16 @@ export function WorkflowNode({ id, data, selected }: NodeProps<WorkflowFlowNode>
       {spec.inputs === 1 ? (
         <Handle type="target" position={Position.Left} className="workflow-handle" />
       ) : null}
-      {spec.outputs.map((handle) => {
-        const text = branchLabel(handle);
-        const top = `${handleFraction(handle) * 100}%`;
-        return (
-          <div key={handle ?? 'output'}>
-            <Handle
-              type="source"
-              position={Position.Right}
-              id={handle ?? undefined}
-              style={{ top }}
-              className="workflow-handle"
-            />
-            {text ? (
-              <span
-                style={{ top }}
-                className="pointer-events-none absolute right-3 -translate-y-1/2 text-[10px] font-semibold text-label-secondary uppercase"
-              >
-                {text}
-              </span>
-            ) : null}
-          </div>
-        );
-      })}
+      {spec.outputs.map((handle) => (
+        <Handle
+          key={handle ?? 'output'}
+          type="source"
+          position={Position.Right}
+          id={handle ?? undefined}
+          style={{ top: `${handleFraction(handle) * 100}%` }}
+          className="workflow-handle"
+        />
+      ))}
     </div>
   );
 }

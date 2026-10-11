@@ -3,6 +3,7 @@ import { BaseEdge, EdgeLabelRenderer, getSimpleBezierPath, type EdgeProps } from
 import { useRef, useState } from 'react';
 import type { WorkflowFlowEdge } from '../store/build-view';
 import { useEditorStore } from '../store/editor-store-context';
+import { EdgeLabel } from './edge-label';
 
 const HIDE_DELAY_MS = 120;
 
@@ -46,15 +47,9 @@ export function WorkflowEdge({
         <BaseEdge id={id} path={path} markerEnd={markerEnd} />
       </g>
       <EdgeLabelRenderer>
-        {data?.branchLabel ? (
-          <span
-            className="pointer-events-none absolute text-[10px] font-semibold text-label-secondary uppercase"
-            style={{
-              transform: `translate(0, -100%) translate(${sourceX + 12}px, ${sourceY - 2}px)`,
-            }}
-          >
-            {data.branchLabel}
-          </span>
+        {/* The delete button takes the label's place at the midpoint while it is shown. */}
+        {data?.branchLabel && !(hovered || selected) ? (
+          <EdgeLabel text={data.branchLabel} x={labelX} y={labelY} />
         ) : null}
         {hovered || selected ? (
           <button
