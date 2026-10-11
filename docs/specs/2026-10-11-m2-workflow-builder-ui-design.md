@@ -87,17 +87,19 @@ features/workflows/
   repository/               WorkflowRepository interface, localStorage version, query options, mutations
   list/                     WorkflowsPage, CreateWorkflowDialog
   editor/
-    catalog.ts              editor node types: label, icon, handles, rules
-    document/               pure functions, no React: commands, connection rules, placement,
-                            fallback layout, view building ("+" placeholders)
-    store/                  createEditorStore, EditorStoreProvider, useEditorStore, keyboard shortcuts
+    catalog.ts              editor node presentation: label, description, icon
+    dnd.ts                  drag-and-drop MIME type and drag preview ids
+    document/               pure functions, no React: node specs (handles, rules), commands,
+                            connection rules, placement, fallback layout
+    store/                  buildView ("+" placeholders), createEditorStore, EditorStoreProvider,
+                            useEditorStore, keyboard shortcuts
     canvas/                 WorkflowCanvas, WorkflowNode, WorkflowEdge, AddNodePlaceholder, controls
     palette/                NodePalette (click and drag source)
     details/                NodeDetailsPanel (placeholder)
     editor-page.tsx
 ```
 
-`editor/document/` imports only `@wira/contracts` types and `catalog.ts` data. It must not import React, React Flow or Zustand, so every rule is unit-testable on plain objects. If it later proves useful to the API (for example the connection rules), it moves to `packages/core` unchanged.
+`editor/document/` imports only `@wira/contracts` and its own files. It must not import React, React Flow or Zustand, so every rule is unit-testable on plain objects. If it later proves useful to the API (for example the connection rules), it moves to `packages/core` unchanged.
 
 **New dependencies (`apps/web` only):** `@xyflow/react` 12, `zustand` 5, `tailwindcss` 4 with `@tailwindcss/vite`, `radix-ui`, `class-variance-authority`, `clsx`, `tailwind-merge`, `tw-animate-css`, `@phosphor-icons/react`, `sonner`. Not carried over from MIRA: `elkjs`, `js-yaml`, TanStack Form and Table, `date-fns`, `react-dropzone`, the Untitled UI icon shim.
 
@@ -114,7 +116,10 @@ A web-only table keyed by WIRA node `type`. Every node is created with `typeVers
 | `merge`          | Merge          | one, many edges        | one                |                                                          |
 | `delay`          | Delay          | one                    | one                |                                                          |
 
-Each entry has `label`, `description`, `icon` (Phosphor component), `inputs` (`0 | 1`), `acceptsManyIncoming` (boolean), `outputs` (list of handle ids; a single output uses no handle id, so its edges have no `sourceHandle`), `deletable` and `inPalette`. The palette lists Condition, Merge and Delay in one "Flow" section.
+The table is split in two so that `document/` stays free of React:
+
+- **Behaviour** (`document/node-specs.ts`): `inputs` (`0 | 1`), `acceptsManyIncoming` (boolean), `outputs` (list of handle ids; a single output uses no handle id, so its edges have no `sourceHandle`) and `deletable`. Unknown types get one input and one output.
+- **Presentation** (`catalog.ts`): `label`, `description` and `icon` (Phosphor component), plus `PALETTE_NODE_TYPES`. The palette lists Condition, Merge and Delay in one "Flow" section.
 
 These entries are replaced by node definitions from `packages/contracts` plus a web-side presentation map when the palette becomes definition-driven.
 
@@ -140,7 +145,7 @@ interface WorkflowRepository {
 
 - **localStorage version:** one key, `wira.workflows.v1`, holding an array of stored workflows. Reads parse each entry with a web-local Zod schema that reuses `WorkflowGraph` from contracts; an entry that fails is skipped and logged with `console.warn`. `create` generates ids with `crypto.randomUUID()` and seeds a graph with one `manual-trigger` node at `{ x: 0, y: 0 }`. `save` updates `updatedAt`.
 - The methods are async so the API version can replace this one without changing callers.
-- **TanStack Query:** `workflowListQuery()` and `workflowQuery(id)` query options; `useCreateWorkflow` and `useSaveWorkflow` mutations. A successful save writes the result into the detail query cache and invalidates the list.
+- **TanStack Query:** `workflowListQuery()` and `workflowQuery(id)` query options; a `useCreateWorkflow` mutation; and a plain `saveWorkflow(repository, queryClient, input)` function, which the editor store calls. A successful save writes the result into the detail query cache and invalidates the list.
 - **Autosave:** after every accepted command, undo and redo, the editor calls `save` immediately. Commands are already discrete (a drag commits one `moveNode` on drop) and localStorage writes are synchronous, so there is nothing to debounce. When the API repository arrives, any debouncing or request ordering belongs inside it, not in the editor.
 - **Save status:** `saved` or `error`, shown in the editor header. An error shows a toast and keeps the document in the store; the next command retries the save.
 
@@ -149,8 +154,8 @@ interface WorkflowRepository {
 One Zustand vanilla store per opened workflow, provided through React context.
 
 - `editor-page.tsx` loads the workflow with `useQuery(workflowQuery(id))`, then renders `<EditorStoreProvider key={workflow.id} initial={workflow}>`.
-- The provider creates the store once with `useState(() => createEditorStore(initial, deps))` and provides the store instance (never changing values) through context. `deps` is `{ save(document): Promise<void> }`; the editor page implements it with the `useSaveWorkflow` mutation, and tests pass a fake.
-- Components read state with `useEditorStore(selector)`, wrapping object selectors in `useShallow`.
+- The provider creates the store once with `useState(() => createEditorStore(initial, deps))` and provides the store instance (never changing values) through context. `deps` is `{ save(document): Promise<void> }`; the editor page implements it with `saveWorkflow`, and tests pass a fake.
+- Components read state with `useEditorStore(selector)`. Selectors return stored values or primitives; one that builds a new object on every call re-renders forever.
 - Once open, the editor owns the document; refetches of the query do not reset it.
 
 **State:**
@@ -174,9 +179,9 @@ interface EditorState {
     focusNodeId: string | null;
   };
   saveStatus: 'saved' | 'error';
-  // actions: dispatch, undo, redo, onNodesChange, onEdgesChange, onConnect,
-  // onReconnect, selectNode, openPalette, closePalette, requestDelete,
-  // cancelDelete, confirmDelete, clearFocus
+  // actions: dispatch, undo, redo, onNodesChange, onEdgesChange, selectNode,
+  // openPalette, closePalette, addFromPalette, requestDelete, cancelDelete,
+  // confirmDelete, clearFocus (the canvas dispatches connect and reconnect)
 }
 
 type AddTarget = { sourceId: string; sourceHandle?: string };
@@ -185,7 +190,7 @@ type AddTarget = { sourceId: string; sourceHandle?: string };
 **Two layers:**
 
 - **Document** (`document`): what is saved and undone. It changes only through `dispatch(command)`, `undo()` and `redo()`.
-- **View** (`view`): React Flow's `nodes` and `edges`, rebuilt from the document by `buildView(document, previousView)` after every document change. `buildView` keeps React Flow's `measured`, `selected` and `dragging` fields by node id, and adds "+" placeholder nodes and their dashed edges. `onNodesChange` and `onEdgesChange` apply changes (`applyNodeChanges`, `applyEdgeChanges`) to the view only: position changes during a drag, measured dimensions, selection. Remove changes are ignored; React Flow's delete key is disabled (`deleteKeyCode={null}`).
+- **View** (`view`): React Flow's `nodes` and `edges`, rebuilt from the document by `buildView(document, previousView)` after every document change. `buildView` keeps React Flow's `measured` and `selected` fields by id, and adds "+" placeholder nodes and their dashed edges. `onNodesChange` and `onEdgesChange` apply changes (`applyNodeChanges`, `applyEdgeChanges`) to the view only: position changes during a drag, measured dimensions, selection. Remove changes are ignored; React Flow's delete key is disabled (`deleteKeyCode={null}`).
 
 React Flow is fully controlled by the store: `<ReactFlow nodes={view.nodes} edges={view.edges} ...>`. There is no second copy of nodes in component state.
 
@@ -194,13 +199,19 @@ React Flow is fully controlled by the store: `<ReactFlow nodes={view.nodes} edge
 ```typescript
 type EditorCommand =
   | { type: 'addNode'; nodeType: string; position?: XYPosition; attachTo?: AddTarget; autoConnect?: boolean }
-  | { type: 'connect'; source: string; sourceHandle?: string; target: string }
-  | { type: 'reconnect'; edgeId: string; source: string; sourceHandle?: string; target: string }
+  | { type: 'connect'; connection: ConnectionInput }
+  | { type: 'reconnect'; edgeId: string; connection: ConnectionInput }
   | { type: 'deleteEdge'; edgeId: string }
   | { type: 'deleteNode'; nodeId: string }
   | { type: 'moveNode'; nodeId: string; position: XYPosition; attachTo?: AddTarget };
 
-function applyCommand(document: EditorDocument, command: EditorCommand): EditorDocument;
+type ConnectionInput = { source: string; sourceHandle?: string | null; target: string };
+
+function applyCommand(
+  document: EditorDocument,
+  command: EditorCommand,
+  createId?: () => string, // defaults to crypto.randomUUID; tests pass a counter
+): EditorDocument;
 ```
 
 - `applyCommand` is pure and returns the same object when it rejects a command (unknown node or edge, a connection-rule violation) or when the command changes nothing (for example `moveNode` to the current position without `attachTo`). The store records history, rebuilds the view and saves only when the returned object differs.
@@ -213,7 +224,7 @@ function applyCommand(document: EditorDocument, command: EditorCommand): EditorD
 - No self-loops.
 - No edge into a node with no inputs (the trigger).
 - An output (node plus handle) has at most one outgoing edge. On reconnect, the edge being moved does not count against its own output.
-- A node accepts one incoming edge unless its catalog entry has `acceptsManyIncoming` (Merge).
+- A node accepts one incoming edge unless its node spec has `acceptsManyIncoming` (Merge).
 - No edge that would create a cycle.
 
 **Undo and redo:** each accepted command pushes the previous document onto `past` (capped at 50) and clears `future`. `undo` and `redo` swap snapshots, rebuild the view, save, and clear `selectedNodeId` or `pendingDeleteNodeId` when that node no longer exists. Shortcuts: ⌘/Ctrl+Z (undo), ⇧⌘/Ctrl+Shift+Z and Ctrl+Y (redo), ignored when focus is in an input, textarea or contenteditable element.
@@ -239,7 +250,7 @@ After an add, `ui.focusNodeId` is set; the canvas pans to the node with a short 
 
 **Selection and deletion.** Clicking a node selects it and opens the details panel (type, label, id, "Parameters arrive with node definitions"). The node toolbar shows **Delete** for deletable nodes; it sets `pendingDeleteNodeId` and opens a confirmation dialog; confirming dispatches `deleteNode`.
 
-**Placement** (`document/placement.ts`, ported from MIRA's `resolve-appended-node-position` and `resolve-palette-orphan-position`): a node attached to an output goes one column (node width plus 80 px) to the right of its source, vertically aligned with that output; free nodes go to the next slot right of the rightmost node. Positions snap to a 12 px grid.
+**Placement** (`document/placement.ts`, ported from MIRA's `resolve-appended-node-position` and `resolve-palette-orphan-position`): a node attached to an output goes one column (node width plus 96 px) to the right of its source, level with it for a single output and 60 px up or down for Condition's `true` and `false`; free nodes go to the next slot right of the rightmost node. Positions snap to a 12 px grid.
 
 **Viewport.** On first open, fit the graph anchored left and centred vertically (MIRA's `ApplyInitialViewport`). On `onMoveEnd`, store the viewport in localStorage under `wira.viewport.<workflowId>`; later visits restore it. Controls overlay (zoom in, zoom out, fit view, undo, redo) ported from MIRA's `WorkflowCanvasControls`.
 
