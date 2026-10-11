@@ -18,6 +18,7 @@
 - Every document change goes through `dispatch(command)`, `undo()` or `redo()`. Components never write `document` directly.
 - Colours come from theme tokens (Tailwind classes defined in `@theme` or CSS variables). No hex values in components.
 - New nodes: id `${type}-${uuid}`, `typeVersion: 1`, `parameters: {}`. New edges: id `edge-${uuid}`.
+- Node types and handles are arbitrary strings from stored data. Look them up in plain-object tables with `Object.hasOwn(table, key)` first, so a type such as `constructor` falls back instead of resolving to an `Object.prototype` member.
 - Node size is fixed: `NODE_WIDTH = 228`, `NODE_HEIGHT = 60`; positions snap to a 12 px grid.
 - No calls to `apps/api` from the list or the editor. Only the header's health badge calls `/api/health`.
 - `eslint-plugin-react-hooks` 7 runs React Compiler rules: do not read `ref.current` during render, do not call `useState` setters synchronously in an effect, do not assign module variables during render.
@@ -1581,7 +1582,9 @@ const UNKNOWN_NODE_SPEC: NodeSpec = {
 };
 
 export function getNodeSpec(type: string): NodeSpec {
-  return NODE_SPECS[type] ?? UNKNOWN_NODE_SPEC;
+  // Own-property lookup: types such as 'constructor' must not resolve to Object.prototype members.
+  const spec = Object.hasOwn(NODE_SPECS, type) ? NODE_SPECS[type] : undefined;
+  return spec ?? UNKNOWN_NODE_SPEC;
 }
 ```
 
@@ -1797,7 +1800,8 @@ export function isOpenOutput(document: EditorDocument, target: AddTarget): boole
 const BRANCH_LABELS: Record<string, string> = { true: 'True', false: 'False' };
 
 export function branchLabel(handle?: string | null): string | undefined {
-  return handle ? BRANCH_LABELS[handle] : undefined;
+  if (!handle || !Object.hasOwn(BRANCH_LABELS, handle)) return undefined;
+  return BRANCH_LABELS[handle];
 }
 ```
 
@@ -2068,7 +2072,9 @@ const HANDLE_FRACTIONS: Record<string, number> = { true: 0.3, false: 0.7 };
 
 /** Vertical position of an output handle as a fraction of the node height. */
 export function handleFraction(handle?: string | null): number {
-  return (handle ? HANDLE_FRACTIONS[handle] : undefined) ?? 0.5;
+  return handle && Object.hasOwn(HANDLE_FRACTIONS, handle)
+    ? (HANDLE_FRACTIONS[handle] ?? 0.5)
+    : 0.5;
 }
 
 export function snap(value: number): number {
@@ -2103,7 +2109,8 @@ const BRANCH_DIRECTION: Record<string, number> = { true: -1, false: 1 };
 
 export function attachedPosition(document: EditorDocument, target: AddTarget): XYPosition {
   const source = document.positions[target.sourceId] ?? ORIGIN;
-  const direction = target.sourceHandle ? (BRANCH_DIRECTION[target.sourceHandle] ?? 0) : 0;
+  const handle = target.sourceHandle;
+  const direction = handle && Object.hasOwn(BRANCH_DIRECTION, handle) ? (BRANCH_DIRECTION[handle] ?? 0) : 0;
   return {
     x: source.x + NODE_WIDTH + COLUMN_GAP,
     y: source.y + direction * BRANCH_OFFSET,
@@ -3574,7 +3581,8 @@ const PRESENTATIONS: Record<string, NodePresentation> = {
 export const PALETTE_NODE_TYPES = ['condition', 'merge', 'delay'] as const;
 
 export function getNodePresentation(type: string): NodePresentation {
-  return PRESENTATIONS[type] ?? { label: type, description: 'Unknown node type', icon: Cube };
+  const known = Object.hasOwn(PRESENTATIONS, type) ? PRESENTATIONS[type] : undefined;
+  return known ?? { label: type, description: 'Unknown node type', icon: Cube };
 }
 ```
 
