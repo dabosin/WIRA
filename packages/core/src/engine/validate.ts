@@ -23,7 +23,7 @@ export function validateGraph(
     if (edge.source === edge.target) {
       issues.push({ code: 'cycle', message: `self-loop ${edge.id}`, edgeId: edge.id });
     }
-    const key = `${edge.source}->${edge.target}`;
+    const key = `${edge.source}:${edge.sourceHandle ?? ''}->${edge.target}`;
     if (edgeKey.has(key)) {
       issues.push({ code: 'duplicate_edge', message: `duplicate edge ${key}`, edgeId: edge.id });
     }

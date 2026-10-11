@@ -75,4 +75,26 @@ describe('validateGraph', () => {
   it('rejects a duplicate node id', () => {
     expect(codes({ nodes: [trigger, trigger] })).toContain('duplicate_id');
   });
+
+  it('accepts edges from two handles of one node to the same target', () => {
+    expect(
+      codes({
+        edges: [
+          { id: 'e1', source: 'trigger', sourceHandle: 'true', target: 'name' },
+          { id: 'e2', source: 'trigger', sourceHandle: 'false', target: 'name' },
+        ],
+      }),
+    ).not.toContain('duplicate_edge');
+  });
+
+  it('rejects a duplicate edge from the same handle', () => {
+    expect(
+      codes({
+        edges: [
+          { id: 'e1', source: 'trigger', sourceHandle: 'true', target: 'name' },
+          { id: 'e2', source: 'trigger', sourceHandle: 'true', target: 'name' },
+        ],
+      }),
+    ).toContain('duplicate_edge');
+  });
 });
