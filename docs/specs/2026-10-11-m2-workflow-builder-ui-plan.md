@@ -4,7 +4,7 @@
 
 **Goal:** A workflows list and a React Flow graph editor in `apps/web`, editing WIRA's `WorkflowGraph` with Condition, Merge and Delay nodes, stored in localStorage.
 
-**Architecture:** `editor/document/` holds pure functions over an `EditorDocument` (`WorkflowGraph` plus positions): node specs, connection rules, placement and an `applyCommand` reducer. A Zustand vanilla store per open workflow (provided through React context) holds the document, undo history, the React Flow view and UI state; React Flow is fully controlled by it. TanStack Query holds server data behind a `WorkflowRepository` whose only implementation for now is localStorage.
+**Architecture:** `editor/model/` holds pure functions over an `EditorDocument` (`WorkflowGraph` plus positions): node specs, connection rules, placement and an `applyCommand` reducer. A Zustand vanilla store per open workflow (provided through React context) holds the document, undo history, the React Flow view and UI state; React Flow is fully controlled by it. TanStack Query holds server data behind a `WorkflowRepository` whose only implementation for now is localStorage.
 
 **Tech Stack:** React 19, Vite 8, TanStack Router 1.170 (code-based routes) and Query 5, `@xyflow/react` 12.12, Zustand 5.0, Tailwind 4.3 with shadcn-style components on `radix-ui` 1.7, Phosphor icons 2.1, sonner 2, Zod 4, Vitest 5 with happy-dom and Testing Library.
 
@@ -13,7 +13,7 @@
 ## Global Constraints
 
 - `apps/web` imports only `@wira/contracts` and `@wira/core` from the workspace. Use relative imports; there is no path alias.
-- `apps/web/src/features/workflows/editor/document/` imports only `@wira/contracts` and files in that folder. No React, React Flow, Zustand or Phosphor.
+- `apps/web/src/features/workflows/editor/model/` imports only `@wira/contracts` and files in that folder. No React, React Flow, Zustand or Phosphor.
 - React Flow is controlled by the editor store. Never use `useNodesState` or `useEdgesState`.
 - Every document change goes through `dispatch(command)`, `undo()` or `redo()`. Components never write `document` directly.
 - Colours come from theme tokens (Tailwind classes defined in `@theme` or CSS variables). No hex values in components.
@@ -37,7 +37,7 @@ Created:
 - `test/memory-storage.ts`, `test/react-flow-mock.ts`, `test/render-app.tsx`
 - `features/workflows/repository/`: `stored-workflow.ts`, `local-storage-repository.ts`, `repository-context.tsx`, `queries.ts` and tests
 - `features/workflows/list/`: `workflows-page.tsx`, `workflows-table.tsx`, `create-workflow-dialog.tsx` and tests
-- `features/workflows/editor/document/`: `types.ts`, `node-specs.ts`, `geometry.ts`, `outputs.ts`, `connection-rules.ts`, `placement.ts`, `fallback-layout.ts`, `commands.ts`, `test-fixtures.ts` and tests
+- `features/workflows/editor/model/`: `types.ts`, `node-specs.ts`, `geometry.ts`, `outputs.ts`, `connection-rules.ts`, `placement.ts`, `fallback-layout.ts`, `commands.ts`, `test-fixtures.ts` and tests
 - `features/workflows/editor/store/`: `build-view.ts`, `editor-store.ts`, `editor-store-context.tsx`, `editor-shortcuts.ts` and tests
 - `features/workflows/editor/`: `catalog.ts`, `dnd.ts`, `editor-page.tsx`, `editor-header.tsx`, `delete-node-dialog.tsx`, `editor-page.test.tsx`
 - `features/workflows/editor/canvas/`: `canvas.css`, `node-card.tsx`, `workflow-node.tsx`, `add-node-placeholder.tsx`, `add-node-edge.tsx`, `workflow-edge.tsx`, `canvas-controls.tsx`, `viewport.ts`, `workflow-canvas.tsx` and tests
@@ -1503,7 +1503,7 @@ git commit -m "feat: list and create workflows"
 
 ### Task 5: Document types, node specs and connection rules
 
-All files in this task are under `apps/web/src/features/workflows/editor/document/`. They import only `@wira/contracts` and each other.
+All files in this task are under `apps/web/src/features/workflows/editor/model/`. They import only `@wira/contracts` and each other.
 
 **Files:**
 
@@ -1871,7 +1871,7 @@ git commit -m "feat: add editor node specs and connection rules"
 
 ### Task 6: Geometry, placement and fallback layout
 
-All files are under `apps/web/src/features/workflows/editor/document/`.
+All files are under `apps/web/src/features/workflows/editor/model/`.
 
 **Files:**
 
@@ -2221,8 +2221,8 @@ git commit -m "feat: add editor geometry, placement and fallback layout"
 
 **Files:**
 
-- Create: `apps/web/src/features/workflows/editor/document/commands.ts`
-- Test: `apps/web/src/features/workflows/editor/document/commands.test.ts`
+- Create: `apps/web/src/features/workflows/editor/model/commands.ts`
+- Test: `apps/web/src/features/workflows/editor/model/commands.test.ts`
 
 **Interfaces:**
 
@@ -2418,7 +2418,7 @@ describe('applyCommand moveNode', () => {
 
 - [ ] **Step 2: Run the tests to verify they fail**
 
-Run: `pnpm test apps/web/src/features/workflows/editor/document/commands.test.ts`
+Run: `pnpm test apps/web/src/features/workflows/editor/model/commands.test.ts`
 Expected: FAIL, cannot resolve `./commands`.
 
 - [ ] **Step 3: Implement the commands**
@@ -2647,7 +2647,7 @@ Every open output gets an invisible `addNode` placeholder node and a dashed `add
 
 ```typescript
 import { describe, expect, it } from 'vitest';
-import { doc, edge, node } from '../document/test-fixtures';
+import { doc, edge, node } from '../model/test-fixtures';
 import {
   EDGE_MARKER,
   buildView,
@@ -2741,10 +2741,10 @@ Expected: FAIL, cannot resolve `./build-view`.
 
 ```typescript
 import { MarkerType, type Edge, type EdgeMarker, type Node } from '@xyflow/react';
-import { ADD_BUTTON_SIZE, NODE_HEIGHT, NODE_WIDTH } from '../document/geometry';
-import { branchLabel, openOutputs } from '../document/outputs';
-import { placeholderCenter } from '../document/placement';
-import type { AddTarget, EditorDocument, XYPosition } from '../document/types';
+import { ADD_BUTTON_SIZE, NODE_HEIGHT, NODE_WIDTH } from '../model/geometry';
+import { branchLabel, openOutputs } from '../model/outputs';
+import { placeholderCenter } from '../model/placement';
+import type { AddTarget, EditorDocument, XYPosition } from '../model/types';
 
 export type WorkflowFlowNode = Node<{ nodeType: string; name?: string }, 'workflow'>;
 export type AddFlowNode = Node<{ target: AddTarget }, 'addNode'>;
@@ -2949,8 +2949,8 @@ The store keeps two layers. The **document** changes only through `dispatch`, `u
 
 ```typescript
 import { describe, expect, it, vi } from 'vitest';
-import { doc, edge, node } from '../document/test-fixtures';
-import type { EditorDocument } from '../document/types';
+import { doc, edge, node } from '../model/test-fixtures';
+import type { EditorDocument } from '../model/types';
 import { HISTORY_LIMIT, createEditorStore, type EditorDeps } from './editor-store';
 
 const triggerOnly = doc([node('trigger', 'manual-trigger')], [], { trigger: { x: 0, y: 0 } });
@@ -3197,10 +3197,10 @@ import {
   type NodeChange,
 } from '@xyflow/react';
 import { createStore, type StoreApi } from 'zustand/vanilla';
-import { applyCommand, type EditorCommand } from '../document/commands';
-import { withFallbackPositions } from '../document/fallback-layout';
-import { isOpenOutput } from '../document/outputs';
-import type { AddTarget, EditorDocument, XYPosition } from '../document/types';
+import { applyCommand, type EditorCommand } from '../model/commands';
+import { withFallbackPositions } from '../model/fallback-layout';
+import { isOpenOutput } from '../model/outputs';
+import type { AddTarget, EditorDocument, XYPosition } from '../model/types';
 import {
   buildView,
   movePlaceholders,
@@ -3672,8 +3672,8 @@ Expected: FAIL, cannot resolve `./viewport`.
 ```typescript
 import type { Rect, Viewport } from '@xyflow/react';
 import { z } from 'zod';
-import { NODE_HEIGHT, NODE_WIDTH } from '../document/geometry';
-import type { XYPosition } from '../document/types';
+import { NODE_HEIGHT, NODE_WIDTH } from '../model/geometry';
+import type { XYPosition } from '../model/types';
 
 export interface CanvasSize {
   width: number;
@@ -3761,7 +3761,7 @@ Expected: PASS, 6 tests.
 ```tsx
 import { cn } from '../../../../lib/cn';
 import { getNodePresentation } from '../catalog';
-import { NODE_HEIGHT, NODE_WIDTH } from '../document/geometry';
+import { NODE_HEIGHT, NODE_WIDTH } from '../model/geometry';
 
 export function NodeCard({
   nodeType,
@@ -3801,9 +3801,9 @@ import { Handle, Position, type NodeProps } from '@xyflow/react';
 import { Button } from '../../../../components/ui/button';
 import { cn } from '../../../../lib/cn';
 import { getNodePresentation } from '../catalog';
-import { handleFraction } from '../document/geometry';
-import { getNodeSpec } from '../document/node-specs';
-import { branchLabel } from '../document/outputs';
+import { handleFraction } from '../model/geometry';
+import { getNodeSpec } from '../model/node-specs';
+import { branchLabel } from '../model/outputs';
 import type { WorkflowFlowNode } from '../store/build-view';
 import { useEditorStore } from '../store/editor-store-context';
 import { NodeCard } from './node-card';
@@ -3894,8 +3894,8 @@ export function AddNodePlaceholder() {
 ```tsx
 import { Plus } from '@phosphor-icons/react';
 import { BaseEdge, EdgeLabelRenderer, getStraightPath, type EdgeProps } from '@xyflow/react';
-import { ADD_BUTTON_SIZE } from '../document/geometry';
-import { isSameAddTarget } from '../document/outputs';
+import { ADD_BUTTON_SIZE } from '../model/geometry';
+import { isSameAddTarget } from '../model/outputs';
 import type { AddFlowEdge } from '../store/build-view';
 import { useEditorStore } from '../store/editor-store-context';
 
@@ -4132,7 +4132,7 @@ export function CanvasControls() {
 import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { mockReactFlow } from '../../../../test/react-flow-mock';
-import { doc, edge, node } from '../document/test-fixtures';
+import { doc, edge, node } from '../model/test-fixtures';
 import { EditorStoreProvider } from '../store/editor-store-context';
 import { WorkflowCanvas } from './workflow-canvas';
 
@@ -4191,10 +4191,10 @@ import {
 } from '@xyflow/react';
 import { useCallback, useEffect, useRef, type DragEvent } from 'react';
 import { NODE_TYPE_MIME } from '../dnd';
-import { canConnect } from '../document/connection-rules';
-import { GRID, NODE_HEIGHT, NODE_WIDTH } from '../document/geometry';
-import { getNodeSpec } from '../document/node-specs';
-import { findAddTargetAt } from '../document/placement';
+import { canConnect } from '../model/connection-rules';
+import { GRID, NODE_HEIGHT, NODE_WIDTH } from '../model/geometry';
+import { getNodeSpec } from '../model/node-specs';
+import { findAddTargetAt } from '../model/placement';
 import type { EditorFlowEdge, EditorFlowNode } from '../store/build-view';
 import { useEditorStore, useEditorStoreApi } from '../store/editor-store-context';
 import { AddNodeEdge } from './add-node-edge';
@@ -4530,8 +4530,8 @@ import { Button } from '../../../../components/ui/button';
 import { NodeCard } from '../canvas/node-card';
 import { PALETTE_NODE_TYPES, getNodePresentation } from '../catalog';
 import { NODE_TYPE_MIME, dragPreviewId } from '../dnd';
-import { NODE_HEIGHT, NODE_WIDTH } from '../document/geometry';
-import { branchLabel } from '../document/outputs';
+import { NODE_HEIGHT, NODE_WIDTH } from '../model/geometry';
+import { branchLabel } from '../model/outputs';
 import { useEditorStore } from '../store/editor-store-context';
 
 function startDrag(event: DragEvent<HTMLButtonElement>, nodeType: string) {
@@ -4883,7 +4883,7 @@ Replace the last bullet of `apps/web/AGENTS.md` ("React Flow and the graph edito
 - Styling: Tailwind 4 utilities mapped to theme tokens in `src/index.css`. Components never use raw colours; a client theme overrides the CSS variables in `:root`. UI primitives live in `src/components/ui/` (shadcn style on `radix-ui`) and are added only when used. Icons come from `@phosphor-icons/react` (ADR-0015).
 - Workflows are stored behind `WorkflowRepository` (`features/workflows/repository/`); the only implementation until the API is wired is localStorage. Server data goes through TanStack Query; the open editor document lives in the editor store.
 - Graph editor (`features/workflows/editor/`):
-  - `document/` is pure TypeScript over `EditorDocument` (graph plus positions): node specs, connection rules, placement and `applyCommand`. No React, React Flow or Zustand imports. Put new graph rules here with unit tests.
+  - `model/` is pure TypeScript over `EditorDocument` (graph plus positions): node specs, connection rules, placement and `applyCommand`. No React, React Flow or Zustand imports. Put new graph rules here with unit tests.
   - `store/` holds one Zustand vanilla store per open workflow, provided through React context. Change the document only with `dispatch(command)`, `undo()` and `redo()`. React Flow is fully controlled by the store; never use `useNodesState` or `useEdgesState`.
   - Zustand selectors return stored values or primitives. A selector that builds a new object or array on every call re-renders forever.
   - React Flow's stylesheet is unlayered. Style the canvas in `canvas/canvas.css` through React Flow's `--xy-*` variables, and never pass `var()` to React Flow colour props, because they end up in SVG attributes.

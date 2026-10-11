@@ -1,8 +1,8 @@
 import { MarkerType, type Edge, type EdgeMarker, type Node } from '@xyflow/react';
-import { ADD_BUTTON_SIZE, NODE_HEIGHT, NODE_WIDTH } from '../document/geometry';
-import { branchLabel, openOutputs } from '../document/outputs';
-import { placeholderCenter } from '../document/placement';
-import type { AddTarget, EditorDocument, XYPosition } from '../document/types';
+import { ADD_BUTTON_SIZE, NODE_HEIGHT, NODE_WIDTH } from '../model/geometry';
+import { branchLabel, openOutputs } from '../model/outputs';
+import { placeholderCenter } from '../model/placement';
+import type { AddTarget, EditorDocument, XYPosition } from '../model/types';
 
 export type WorkflowFlowNode = Node<{ nodeType: string; name?: string }, 'workflow'>;
 export type AddFlowNode = Node<{ target: AddTarget }, 'addNode'>;

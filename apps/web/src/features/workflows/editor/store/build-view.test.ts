@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { doc, edge, node } from '../document/test-fixtures';
+import { doc, edge, node } from '../model/test-fixtures';
 import {
   EDGE_MARKER,
   buildView,

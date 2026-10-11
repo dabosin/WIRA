@@ -89,7 +89,7 @@ features/workflows/
   editor/
     catalog.ts              editor node presentation: label, description, icon
     dnd.ts                  drag-and-drop MIME type and drag preview ids
-    document/               pure functions, no React: node specs (handles, rules), commands,
+    model/               pure functions, no React: node specs (handles, rules), commands,
                             connection rules, placement, fallback layout
     store/                  buildView ("+" placeholders), createEditorStore, EditorStoreProvider,
                             useEditorStore, keyboard shortcuts
@@ -99,7 +99,7 @@ features/workflows/
     editor-page.tsx
 ```
 
-`editor/document/` imports only `@wira/contracts` and its own files. It must not import React, React Flow or Zustand, so every rule is unit-testable on plain objects. If it later proves useful to the API (for example the connection rules), it moves to `packages/core` unchanged.
+`editor/model/` imports only `@wira/contracts` and its own files. It must not import React, React Flow or Zustand, so every rule is unit-testable on plain objects. If it later proves useful to the API (for example the connection rules), it moves to `packages/core` unchanged.
 
 **New dependencies (`apps/web` only):** `@xyflow/react` 12, `zustand` 5, `tailwindcss` 4 with `@tailwindcss/vite`, `radix-ui`, `class-variance-authority`, `clsx`, `tailwind-merge`, `tw-animate-css`, `@phosphor-icons/react`, `sonner`. Not carried over from MIRA: `elkjs`, `js-yaml`, TanStack Form and Table, `date-fns`, `react-dropzone`, the Untitled UI icon shim.
 
@@ -116,9 +116,9 @@ A web-only table keyed by WIRA node `type`. Every node is created with `typeVers
 | `merge`          | Merge          | one, many edges        | one                |                                                          |
 | `delay`          | Delay          | one                    | one                |                                                          |
 
-The table is split in two so that `document/` stays free of React:
+The table is split in two so that `model/` stays free of React:
 
-- **Behaviour** (`document/node-specs.ts`): `inputs` (`0 | 1`), `acceptsManyIncoming` (boolean), `outputs` (list of handle ids; a single output uses no handle id, so its edges have no `sourceHandle`) and `deletable`. Unknown types get one input and one output.
+- **Behaviour** (`model/node-specs.ts`): `inputs` (`0 | 1`), `acceptsManyIncoming` (boolean), `outputs` (list of handle ids; a single output uses no handle id, so its edges have no `sourceHandle`) and `deletable`. Unknown types get one input and one output.
 - **Presentation** (`catalog.ts`): `label`, `description` and `icon` (Phosphor component), plus `PALETTE_NODE_TYPES`. The palette lists Condition, Merge and Delay in one "Flow" section.
 
 These entries are replaced by node definitions from `packages/contracts` plus a web-side presentation map when the palette becomes definition-driven.
@@ -194,7 +194,7 @@ type AddTarget = { sourceId: string; sourceHandle?: string };
 
 React Flow is fully controlled by the store: `<ReactFlow nodes={view.nodes} edges={view.edges} ...>`. There is no second copy of nodes in component state.
 
-**Commands** (`document/commands.ts`):
+**Commands** (`model/commands.ts`):
 
 ```typescript
 type EditorCommand =
@@ -219,7 +219,7 @@ function applyCommand(
 - `deleteNode` removes the node, its edges and its position; the trigger cannot be deleted.
 - `moveNode` with `attachTo` also connects the moved node to that output when the connection rules allow it.
 
-**Connection rules** (`document/connection-rules.ts`): one function, `canConnect(document, connection)`, used by React Flow's `isValidConnection` (visual feedback while dragging) and inside `applyCommand` (the guard).
+**Connection rules** (`model/connection-rules.ts`): one function, `canConnect(document, connection)`, used by React Flow's `isValidConnection` (visual feedback while dragging) and inside `applyCommand` (the guard).
 
 - No self-loops.
 - No edge into a node with no inputs (the trigger).
@@ -229,7 +229,7 @@ function applyCommand(
 
 **Undo and redo:** each accepted command pushes the previous document onto `past` (capped at 50) and clears `future`. `undo` and `redo` swap snapshots, rebuild the view, save, and clear `selectedNodeId` or `pendingDeleteNodeId` when that node no longer exists. Shortcuts: ⌘/Ctrl+Z (undo), ⇧⌘/Ctrl+Shift+Z and Ctrl+Y (redo), ignored when focus is in an input, textarea or contenteditable element.
 
-**Fallback layout:** when the store is created, nodes without a position get one from `document/fallback-layout.ts`: column by breadth-first distance from the trigger, row by order within the column; unreachable nodes go in one extra column. This does not create history or trigger a save.
+**Fallback layout:** when the store is created, nodes without a position get one from `model/fallback-layout.ts`: column by breadth-first distance from the trigger, row by order within the column; unreachable nodes go in one extra column. This does not create history or trigger a save.
 
 ### 7. Canvas behaviour
 
@@ -250,7 +250,7 @@ After an add, `ui.focusNodeId` is set; the canvas pans to the node with a short 
 
 **Selection and deletion.** Clicking a node selects it and opens the details panel (type, label, id, "Parameters arrive with node definitions"). The node toolbar shows **Delete** for deletable nodes; it sets `pendingDeleteNodeId` and opens a confirmation dialog; confirming dispatches `deleteNode`.
 
-**Placement** (`document/placement.ts`, ported from MIRA's `resolve-appended-node-position` and `resolve-palette-orphan-position`): a node attached to an output goes one column (node width plus 96 px) to the right of its source, level with it for a single output and 60 px up or down for Condition's `true` and `false`; free nodes go to the next slot right of the rightmost node. Positions snap to a 12 px grid.
+**Placement** (`model/placement.ts`, ported from MIRA's `resolve-appended-node-position` and `resolve-palette-orphan-position`): a node attached to an output goes one column (node width plus 96 px) to the right of its source, level with it for a single output and 60 px up or down for Condition's `true` and `false`; free nodes go to the next slot right of the rightmost node. Positions snap to a 12 px grid.
 
 **Viewport.** On first open, fit the graph anchored left and centred vertically (MIRA's `ApplyInitialViewport`). On `onMoveEnd`, store the viewport in localStorage under `wira.viewport.<workflowId>`; later visits restore it. Controls overlay (zoom in, zoom out, fit view, undo, redo) ported from MIRA's `WorkflowCanvasControls`.
 
@@ -282,5 +282,5 @@ Vitest `unit` project; component tests use `// @vitest-environment happy-dom` an
 ### 10. Docs
 
 - `docs/adr/0015-frontend-stack-and-editor-state.md` (new).
-- `apps/web/AGENTS.md`: edits go through commands; `editor/document/` stays free of React, React Flow and Zustand; TanStack Query holds server data and the editor store holds the open document; shadcn components are added only when used; colours come from theme variables.
+- `apps/web/AGENTS.md`: edits go through commands; `editor/model/` stays free of React, React Flow and Zustand; TanStack Query holds server data and the editor store holds the open document; shadcn components are added only when used; colours come from theme variables.
 - Notion roadmap: tick the M2 items this delivers after merge.
