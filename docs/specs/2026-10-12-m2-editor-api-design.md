@@ -120,7 +120,7 @@ Adding columns with constant defaults does not rewrite the tables; dropping `not
 - **Test runs** live in the runs module. `RunService.startTest(principal, workflowId, input)` loads the workflow, validates its draft with `validateGraph` (throws `InvalidGraphError`, 422), calls `freezeTestSnapshot`, then shares a private `launch(principal, version, input)` with `start`. The run repo gets the workflow and snapshot queries it needs. The draft is read on the server, so the web app must have saved before calling (section 4).
 - Routes keep the module rules: schemas from contracts, the principal's workspace id, no inline Zod.
 
-### 4. Web: repository and draft saver
+### 4. Web: repository and draft autosaver
 
 **Repository** (`features/workflows/repository/workflow-repository.ts`), replacing `stored-workflow.ts`:
 
@@ -138,17 +138,17 @@ interface WorkflowRepository {
 ```
 
 - `api-repository.ts`: the app default. Uses a new `requestJson(method, path, { body, schema })` in `src/api.ts` that throws `ApiError { status, body }` for non-2xx responses (body parsed as JSON when possible). The repository maps 404 and 400 (an id that is not a UUID) on `get` to `null`, 409 on `saveDraft` to `DraftConflictError`, and 422 on `publish` and `startTestRun` to `InvalidGraphApiError { issues }` (parsed with `InvalidGraphResponse`). Every success body is parsed with its contract schema.
-- `test/in-memory-repository.ts`: a fake with the same behaviour (revisions, conflicts, layout merge, publish, test runs that finish on the next `getRun`), used by component and page tests.
+- `test/fake-workflow-repository.ts`: a fake with the same behaviour (revisions, conflicts, layout merge, publish, test runs that finish on the next `getRun`), used by component and page tests.
 - `local-storage-repository.ts`, its test and `stored-workflow.ts` are deleted. `repository-context.tsx` defaults to the API repository.
 - `newWorkflowDocument()` (in `editor/model/`) returns the seeded trigger graph and its layout; the create dialog sends both.
 - Query options and mutations in `queries.ts` switch to the contract types. `workflowQuery` keeps `staleTime: Infinity` and `gcTime: 0` in the editor.
 
-**Draft saver** (`features/workflows/repository/draft-saver.ts`), plain TypeScript:
+**Draft autosaver** (`features/workflows/repository/draft-autosaver.ts`), plain TypeScript:
 
 ```typescript
 type SaveStatus = 'saved' | 'saving' | 'error' | 'conflict';
 
-interface DraftSaver {
+interface DraftAutosaver {
   save(document: EditorDocument): void;
   flush(): Promise<void>;
   getStatus(): SaveStatus;
@@ -156,13 +156,13 @@ interface DraftSaver {
   hasUnsavedChanges(): boolean;
 }
 
-function createDraftSaver(options: {
+function createDraftAutosaver(options: {
   repository: WorkflowRepository;
   workflowId: string;
   confirmed: EditorDocument;     // the document the editor opened with
   revision: number;              // WorkflowDetail.draftRevision
   onSaved?: (detail: WorkflowDetail) => void;  // after a successful PUT
-}): DraftSaver;
+}): DraftAutosaver;
 ```
 
 - **State:** `confirmed` (the last document the server acknowledged; the client's own object, so graph identity can be compared), `revision`, `pending` (the newest unsent document, or none) and at most one request in flight.
@@ -218,17 +218,17 @@ Header, left to right: back link, name, then save status, publish badge, **Publi
 - **Core:** `ConflictError` has `code: 'conflict'`.
 - **Database integration (`*.int.test.ts`):** the migration applies on a fresh database; `saveDraft` with a stale revision updates nothing and with the current one increments it; `patchDraftLayout` merges, drops unknown ids and leaves revision and `updated_at` alone; `publishDraft` copies the layout; `freezeTestSnapshot` reuses the newest test snapshot when the graph is equal (also after a layout-only change, keeping the old layout) and creates a new one when the graph changed; `listVersions` excludes test snapshots; `hasUnpublishedChanges` is true before publishing, false right after, true after a graph change, false after a layout-only change.
 - **API routes** (fake repos and launcher, `app.inject`): draft 200, 409, 404, and positions for unknown node ids dropped; layout 204, 404; test runs 202, 404, 422, 503; versions list shows published only; create with layout.
-- **Draft saver** (most web coverage): a move sends a patch with only the changed positions; a move back to the confirmed position sends nothing; a structural change sends a PUT with the current base revision and the next PUT uses the returned revision; undoing a move patches and undoing an add PUTs; a failed PUT followed by a move sends a PUT; saves during a request collapse into one request with the newest document; 409 stops all requests; `flush` resolves when idle, retries after an error, rejects on conflict; `hasUnsavedChanges`; with a `confirmed` document missing positions, the first move patches the moved node and every fallback position.
+- **Draft autosaver** (most web coverage): a move sends a patch with only the changed positions; a move back to the confirmed position sends nothing; a structural change sends a PUT with the current base revision and the next PUT uses the returned revision; undoing a move patches and undoing an add PUTs; a failed PUT followed by a move sends a PUT; saves during a request collapse into one request with the newest document; 409 stops all requests; `flush` resolves when idle, retries after an error, rejects on conflict; `hasUnsavedChanges`; with a `confirmed` document missing positions, the first move patches the moved node and every fallback position.
 - **API repository** (stubbed `fetch`): status mapping (404 → `null`, 409 → `DraftConflictError`, 422 → `InvalidGraphApiError`, others → `ApiError`); responses parsed with contract schemas.
 - **Editor store:** an accepted command calls `deps.save` once with the new document; a rejected one does not; undo and redo call it.
 - **Editor page:** a workflow with an empty layout opens with every node placed by the fallback layout and sends no request until the first edit.
-- **Components** (in-memory repository): Publish success toast and badge change; Publish issue toast; Run toast ends with "Run succeeded"; "Changed elsewhere" after a conflict disables Publish and Run; the list shows name and last updated (no node count).
+- **Components** (fake repository): Publish success toast and badge change; Publish issue toast; Run toast ends with "Run succeeded"; "Changed elsewhere" after a conflict disables Publish and Run; the list shows name and last updated (no node count).
 - **Manual check:** see "Done when", plus: drag nodes and confirm in the network panel that moves send `PATCH /layout` and adds send `PUT /draft`; stop the worker and confirm the 503 toast; create a workflow with `curl` and a graph only (or open one created in M1), confirm it opens laid out, move a node, reload, and confirm every position persisted.
 
 ## Docs
 
 - `docs/adr/0016-test-runs-and-layout.md` (new) and its row in `docs/adr/README.md`.
-- `apps/web/AGENTS.md`: workflows come from the API through `WorkflowRepository`; saves go through the draft saver, never directly from components; Publish and Run flush first.
+- `apps/web/AGENTS.md`: workflows come from the API through `WorkflowRepository`; saves go through the draft autosaver, never directly from components; Publish and Run flush first.
 - `apps/api/AGENTS.md`: test runs live in the runs module and freeze the draft first.
 - `packages/db/AGENTS.md`: the queries that create version rows and increment counters (section 2).
 - Notion roadmap, after merge: tick "Audit the existing graph code", "Move it into `apps/web`" (done by the first M2 spec) and "Serialise the graph to and from WIRA's workflow format; save drafts; publish versions".

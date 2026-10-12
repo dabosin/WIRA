@@ -4,7 +4,7 @@
 
 **Goal:** The editor autosaves drafts and node positions to the API, publishes versions and test-runs the current draft; localStorage is gone.
 
-**Architecture:** Postgres gains `workflows.draft_layout` / `draft_revision` and version rows of `kind` `published` or `test`. The API adds a revision-checked draft PUT, a merging layout PATCH and `POST /workflows/:id/test-runs`. In the web app a `DraftSaver` sends one request at a time, choosing PATCH or PUT by comparing the document with the last one the server confirmed; the editor store only calls `deps.save(document)`.
+**Architecture:** Postgres gains `workflows.draft_layout` / `draft_revision` and version rows of `kind` `published` or `test`. The API adds a revision-checked draft PUT, a merging layout PATCH and `POST /workflows/:id/test-runs`. In the web app a `DraftAutosaver` sends one request at a time, choosing PATCH or PUT by comparing the document with the last one the server confirmed; the editor store only calls `deps.save(document)`.
 
 **Tech Stack:** Drizzle ORM 0.45 and drizzle-kit 0.31 on Postgres, Fastify 5 with `@fastify/type-provider-zod`, Zod 4, React 19, TanStack Query 5, Zustand 5, sonner 2, Vitest with happy-dom and Testing Library.
 
@@ -32,11 +32,11 @@ Created:
 - `packages/core/src/workflow/layout.ts` (+ test)
 - `packages/db/drizzle/0002_*.sql` (generated), `packages/db/src/queries/workflows.int.test.ts`
 - `docs/adr/0016-test-runs-and-layout.md`
-- `apps/web/src/features/workflows/repository/`: `workflow-repository.ts`, `api-repository.ts` (+ test), `draft-saver.ts` (+ test)
+- `apps/web/src/features/workflows/repository/`: `workflow-repository.ts`, `api-repository.ts` (+ test), `draft-autosaver.ts` (+ test)
 - `apps/web/src/features/workflows/editor/model/new-workflow.ts` (+ test)
-- `apps/web/src/features/workflows/editor/store/draft-saver-context.tsx`
+- `apps/web/src/features/workflows/editor/store/draft-autosaver-context.tsx`
 - `apps/web/src/features/workflows/editor/`: `save-status.tsx`, `publish-badge.tsx`, `header-actions.tsx` (+ test), `run-toast.tsx`, `action-errors.tsx` (+ test)
-- `apps/web/src/test/in-memory-repository.ts`
+- `apps/web/src/test/fake-workflow-repository.ts`
 
 Modified: contracts `index.ts`, `api/workflows.ts`; core `errors.ts`, `index.ts`; db schema `workflows.ts`, `workflow-versions.ts`, `queries/workflows.ts`, `queries/engine.int.test.ts`; api `errors.ts`, `modules/workflows/*`, `modules/runs/*`, `app.test.ts`; web `api.ts`, `api.test.ts`, `repository/queries.ts`, `repository/queries.test.ts`, `repository/repository-context.tsx`, `list/workflows-table.tsx`, `list/workflows-page.test.tsx`, `editor/editor-page.tsx`, `editor/editor-page.test.tsx`, `editor/editor-header.tsx`, `editor/store/editor-store.ts`, `editor/store/editor-store.test.ts`, `test/render-app.tsx`; `AGENTS.md` files of web, api and db; `docs/adr/README.md`.
 
@@ -2330,18 +2330,18 @@ git commit -m "feat(web): add the API workflow repository"
 
 ---
 
-### Task 5: New-workflow document, in-memory repository and draft saver
+### Task 5: New-workflow document, fake repository and draft autosaver
 
 **Files:**
 
 - Create: `apps/web/src/features/workflows/editor/model/new-workflow.ts`, `new-workflow.test.ts`
-- Create: `apps/web/src/test/in-memory-repository.ts`
-- Create: `apps/web/src/features/workflows/repository/draft-saver.ts`, `draft-saver.test.ts`
+- Create: `apps/web/src/test/fake-workflow-repository.ts`
+- Create: `apps/web/src/features/workflows/repository/draft-autosaver.ts`, `draft-autosaver.test.ts`
 
 **Interfaces:**
 
 - Consumes: Task 4 (`WorkflowRepository`, `DraftConflictError`, `InvalidGraphApiError`, `ApiError`).
-- Produces: `newWorkflowDocument(createId?): EditorDocument`; `createInMemoryWorkflowRepository(now?): InMemoryWorkflowRepository` with `saveFromElsewhere(id, graph, layout?)`; `seedWorkflow(repository, name): Promise<WorkflowDetail>`; `SaveStatus`, `DraftSaver`, `DraftSaveError`, `createDraftSaver(options)`.
+- Produces: `newWorkflowDocument(createId?): EditorDocument`; `createFakeWorkflowRepository(now?): FakeWorkflowRepository` with `saveFromElsewhere(id, graph, layout?)`; `seedWorkflow(repository, name): Promise<WorkflowDetail>`; `SaveStatus`, `DraftAutosaver`, `DraftAutosaveError`, `createDraftAutosaver(options)`.
 
 - [ ] **Step 1: Write the failing new-workflow test**
 
@@ -2398,9 +2398,9 @@ export function newWorkflowDocument(
 Run: `pnpm test apps/web/src/features/workflows/editor/model/new-workflow.test.ts`
 Expected: PASS.
 
-- [ ] **Step 4: Add the in-memory repository**
+- [ ] **Step 4: Add the fake repository**
 
-`apps/web/src/test/in-memory-repository.ts`:
+`apps/web/src/test/fake-workflow-repository.ts`:
 
 ```typescript
 import {
@@ -2423,7 +2423,7 @@ import {
   type WorkflowRepository,
 } from '../features/workflows/repository/workflow-repository';
 
-export interface InMemoryWorkflowRepository extends WorkflowRepository {
+export interface FakeWorkflowRepository extends WorkflowRepository {
   /** Replaces a draft as another tab would, bumping its revision. */
   saveFromElsewhere(id: string, graph: WorkflowGraph, layout?: WorkflowLayout): void;
 }
@@ -2444,9 +2444,9 @@ function toSummary(detail: WorkflowDetail): WorkflowSummary {
 }
 
 /** Behaves like the API: revisions, conflicts, layout merges, validation; runs succeed on the first read. */
-export function createInMemoryWorkflowRepository(
+export function createFakeWorkflowRepository(
   now: () => Date = () => new Date(),
-): InMemoryWorkflowRepository {
+): FakeWorkflowRepository {
   const entries = new Map<string, Entry>();
   const runs = new Map<string, RunView>();
 
@@ -2598,18 +2598,18 @@ export async function seedWorkflow(
 }
 ```
 
-- [ ] **Step 5: Write the failing draft saver tests**
+- [ ] **Step 5: Write the failing draft autosaver tests**
 
-`apps/web/src/features/workflows/repository/draft-saver.test.ts`:
+`apps/web/src/features/workflows/repository/draft-autosaver.test.ts`:
 
 ```typescript
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createInMemoryWorkflowRepository } from '../../../test/in-memory-repository';
+import { createFakeWorkflowRepository } from '../../../test/fake-workflow-repository';
 import { applyCommand } from '../editor/model/commands';
 import { withFallbackPositions } from '../editor/model/fallback-layout';
 import { doc, edge, node } from '../editor/model/test-fixtures';
 import type { EditorDocument } from '../editor/model/types';
-import { DraftSaveError, createDraftSaver } from './draft-saver';
+import { DraftAutosaveError, createDraftAutosaver } from './draft-autosaver';
 import { DraftConflictError } from './workflow-repository';
 
 // trigger at {0, 0}, delay at {300, 0}
@@ -2628,7 +2628,7 @@ function addMerge(document: EditorDocument): EditorDocument {
 }
 
 async function setup(confirmed: EditorDocument = base) {
-  const repository = createInMemoryWorkflowRepository();
+  const repository = createFakeWorkflowRepository();
   const created = await repository.create({
     name: 'Test',
     graph: confirmed.graph,
@@ -2638,7 +2638,7 @@ async function setup(confirmed: EditorDocument = base) {
   const saveDraft = vi.spyOn(repository, 'saveDraft');
   const patchLayout = vi.spyOn(repository, 'patchLayout');
   const onSaved = vi.fn();
-  const saver = createDraftSaver({
+  const saver = createDraftAutosaver({
     repository,
     workflowId: created.id,
     confirmed,
@@ -2652,7 +2652,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe('createDraftSaver', () => {
+describe('createDraftAutosaver', () => {
   it('patches only the positions a move changed', async () => {
     const { repository, workflowId, saver, saveDraft, patchLayout } = await setup();
 
@@ -2788,7 +2788,7 @@ describe('createDraftSaver', () => {
     saver.save(addMerge(base));
     await vi.waitFor(() => expect(saver.getStatus()).toBe('error'));
 
-    await expect(saver.flush()).rejects.toBeInstanceOf(DraftSaveError);
+    await expect(saver.flush()).rejects.toBeInstanceOf(DraftAutosaveError);
   });
 
   it('notifies subscribers of status changes', async () => {
@@ -2820,12 +2820,12 @@ describe('createDraftSaver', () => {
 
 - [ ] **Step 6: Run them to verify they fail**
 
-Run: `pnpm test apps/web/src/features/workflows/repository/draft-saver.test.ts`
-Expected: FAIL, `./draft-saver` missing.
+Run: `pnpm test apps/web/src/features/workflows/repository/draft-autosaver.test.ts`
+Expected: FAIL, `./draft-autosaver` missing.
 
 - [ ] **Step 7: Implement the saver**
 
-`apps/web/src/features/workflows/repository/draft-saver.ts`:
+`apps/web/src/features/workflows/repository/draft-autosaver.ts`:
 
 ```typescript
 import type { WorkflowDetail } from '@wira/contracts';
@@ -2834,7 +2834,7 @@ import { DraftConflictError, type WorkflowRepository } from './workflow-reposito
 
 export type SaveStatus = 'saved' | 'saving' | 'error' | 'conflict';
 
-export interface DraftSaver {
+export interface DraftAutosaver {
   save(document: EditorDocument): void;
   /** Resolves once everything is saved; retries a failed save first. */
   flush(): Promise<void>;
@@ -2843,7 +2843,7 @@ export interface DraftSaver {
   hasUnsavedChanges(): boolean;
 }
 
-export interface DraftSaverOptions {
+export interface DraftAutosaverOptions {
   repository: WorkflowRepository;
   workflowId: string;
   /** The document as the server stored it when the editor opened. */
@@ -2852,10 +2852,10 @@ export interface DraftSaverOptions {
   onSaved?: (detail: WorkflowDetail) => void;
 }
 
-export class DraftSaveError extends Error {
+export class DraftAutosaveError extends Error {
   constructor() {
     super('The latest changes could not be saved');
-    this.name = 'DraftSaveError';
+    this.name = 'DraftAutosaveError';
   }
 }
 
@@ -2877,7 +2877,7 @@ function changedPositions(
  * Sends one request at a time. A document whose graph is the same object as the confirmed
  * one only moved nodes and is sent as a layout patch; anything else is a full draft save.
  */
-export function createDraftSaver(options: DraftSaverOptions): DraftSaver {
+export function createDraftAutosaver(options: DraftAutosaverOptions): DraftAutosaver {
   const { repository, workflowId, onSaved } = options;
   let confirmed = options.confirmed;
   let revision = options.revision;
@@ -2898,7 +2898,7 @@ export function createDraftSaver(options: DraftSaverOptions): DraftSaver {
     waiters = [];
     for (const waiter of settled) {
       if (status === 'saved') waiter.resolve();
-      else waiter.reject(status === 'conflict' ? new DraftConflictError() : new DraftSaveError());
+      else waiter.reject(status === 'conflict' ? new DraftConflictError() : new DraftAutosaveError());
     }
   }
 
@@ -2979,8 +2979,8 @@ Expected: all pass.
 - [ ] **Step 9: Ask the user to review, then commit**
 
 ```bash
-git add apps/web/src/test/in-memory-repository.ts apps/web/src/features/workflows
-git commit -m "feat(web): add the draft saver"
+git add apps/web/src/test/fake-workflow-repository.ts apps/web/src/features/workflows
+git commit -m "feat(web): add the draft autosaver"
 ```
 
 ---
@@ -2990,7 +2990,7 @@ git commit -m "feat(web): add the draft saver"
 **Files:**
 
 - Modify: `apps/web/src/features/workflows/editor/store/editor-store.ts`, `editor-store.test.ts`
-- Create: `apps/web/src/features/workflows/editor/store/draft-saver-context.tsx`, `apps/web/src/features/workflows/editor/save-status.tsx`
+- Create: `apps/web/src/features/workflows/editor/store/draft-autosaver-context.tsx`, `apps/web/src/features/workflows/editor/save-status.tsx`
 - Modify: `apps/web/src/features/workflows/editor/editor-page.tsx`, `editor-header.tsx`, `editor-page.test.tsx`
 - Modify: `apps/web/src/features/workflows/repository/queries.ts`, `queries.test.ts`, `repository-context.tsx`
 - Modify: `apps/web/src/features/workflows/list/workflows-table.tsx`, `workflows-page.test.tsx`, `apps/web/src/test/render-app.tsx`
@@ -2998,8 +2998,8 @@ git commit -m "feat(web): add the draft saver"
 
 **Interfaces:**
 
-- Consumes: Task 4 (`WorkflowRepository`, `createApiWorkflowRepository`), Task 5 (`createDraftSaver`, `newWorkflowDocument`, in-memory repository, `seedWorkflow`).
-- Produces: `EditorDeps = { save(document: EditorDocument): void; createId? }`; `DraftSaverProvider`, `useDraftSaver()`, `useSaveStatus()`; `onDraftSaved(queryClient, detail)`; `EditorHeader({ workflow })`; `renderApp(path, repository: WorkflowRepository)`.
+- Consumes: Task 4 (`WorkflowRepository`, `createApiWorkflowRepository`), Task 5 (`createDraftAutosaver`, `newWorkflowDocument`, fake repository, `seedWorkflow`).
+- Produces: `EditorDeps = { save(document: EditorDocument): void; createId? }`; `DraftAutosaverProvider`, `useDraftAutosaver()`, `useSaveStatus()`; `onDraftSaved(queryClient, detail)`; `EditorHeader({ workflow })`; `renderApp(path, repository: WorkflowRepository)`.
 
 - [ ] **Step 1: Update the store tests**
 
@@ -3067,26 +3067,26 @@ Expected: PASS. (`pnpm --filter @wira/web typecheck` still fails in `editor-page
 
 - [ ] **Step 4: Add the saver context and the save status**
 
-`apps/web/src/features/workflows/editor/store/draft-saver-context.tsx`:
+`apps/web/src/features/workflows/editor/store/draft-autosaver-context.tsx`:
 
 ```tsx
 import { createContext, useContext, useSyncExternalStore, type ReactNode } from 'react';
-import type { DraftSaver, SaveStatus } from '../../repository/draft-saver';
+import type { DraftAutosaver, SaveStatus } from '../../repository/draft-autosaver';
 
-const DraftSaverContext = createContext<DraftSaver | null>(null);
+const DraftAutosaverContext = createContext<DraftAutosaver | null>(null);
 
-export function DraftSaverProvider({ saver, children }: { saver: DraftSaver; children: ReactNode }) {
-  return <DraftSaverContext.Provider value={saver}>{children}</DraftSaverContext.Provider>;
+export function DraftAutosaverProvider({ saver, children }: { saver: DraftAutosaver; children: ReactNode }) {
+  return <DraftAutosaverContext.Provider value={saver}>{children}</DraftAutosaverContext.Provider>;
 }
 
-export function useDraftSaver(): DraftSaver {
-  const saver = useContext(DraftSaverContext);
-  if (!saver) throw new Error('useDraftSaver must be used inside DraftSaverProvider');
+export function useDraftAutosaver(): DraftAutosaver {
+  const saver = useContext(DraftAutosaverContext);
+  if (!saver) throw new Error('useDraftAutosaver must be used inside DraftAutosaverProvider');
   return saver;
 }
 
 export function useSaveStatus(): SaveStatus {
-  const saver = useDraftSaver();
+  const saver = useDraftAutosaver();
   return useSyncExternalStore(saver.subscribe, saver.getStatus);
 }
 ```
@@ -3096,7 +3096,7 @@ export function useSaveStatus(): SaveStatus {
 ```tsx
 import { CheckCircle, CircleNotch, WarningCircle } from '@phosphor-icons/react';
 import { Button } from '../../../components/ui/button';
-import { useSaveStatus } from './store/draft-saver-context';
+import { useSaveStatus } from './store/draft-autosaver-context';
 
 export function SaveStatusIndicator() {
   const status = useSaveStatus();
@@ -3180,7 +3180,7 @@ export function useCreateWorkflow() {
   });
 }
 
-/** Called by the draft saver after a full save; the saver sends one request at a time, so details arrive in order. */
+/** Called by the draft autosaver after a full save; the saver sends one request at a time, so details arrive in order. */
 export function onDraftSaved(queryClient: QueryClient, detail: WorkflowDetail): void {
   queryClient.setQueryData(workflowKeys.detail(detail.id), detail);
   void queryClient.invalidateQueries({ queryKey: workflowKeys.all, exact: true });
@@ -3192,12 +3192,12 @@ export function onDraftSaved(queryClient: QueryClient, detail: WorkflowDetail): 
 ```typescript
 import { QueryClient } from '@tanstack/react-query';
 import { describe, expect, it } from 'vitest';
-import { createInMemoryWorkflowRepository, seedWorkflow } from '../../../test/in-memory-repository';
+import { createFakeWorkflowRepository, seedWorkflow } from '../../../test/fake-workflow-repository';
 import { onDraftSaved, workflowKeys } from './queries';
 
 describe('onDraftSaved', () => {
   it('writes the detail into the cache and invalidates the list', async () => {
-    const created = await seedWorkflow(createInMemoryWorkflowRepository(), 'Lead pipeline');
+    const created = await seedWorkflow(createFakeWorkflowRepository(), 'Lead pipeline');
     const queryClient = new QueryClient();
     queryClient.setQueryData(workflowKeys.all, [created]);
     const saved = { ...created, draftRevision: 1 };
@@ -3230,10 +3230,10 @@ and the body of `getDefaultRepository` with `defaultRepository ??= createApiWork
 ```typescript
 import type { WorkflowDetail } from '@wira/contracts';
 import { useEffect, useState } from 'react';
-import { createDraftSaver } from '../repository/draft-saver';
+import { createDraftAutosaver } from '../repository/draft-autosaver';
 import { onDraftSaved, workflowQuery } from '../repository/queries';
 import type { EditorDeps } from './store/editor-store';
-import { DraftSaverProvider } from './store/draft-saver-context';
+import { DraftAutosaverProvider } from './store/draft-autosaver-context';
 ```
 
 (drop the old `useState` import from `react`), keep `EditorPage` as it is, and replace `WorkflowEditor` and `EditorWorkspace` with:
@@ -3249,7 +3249,7 @@ function WorkflowEditor({ workflow }: { workflow: WorkflowDetail }) {
     positions: workflow.draftLayout.positions,
   }));
   const [saver] = useState(() =>
-    createDraftSaver({
+    createDraftAutosaver({
       repository,
       workflowId: workflow.id,
       confirmed: { graph: initial.graph, positions: initial.positions },
@@ -3268,11 +3268,11 @@ function WorkflowEditor({ workflow }: { workflow: WorkflowDetail }) {
   }, [saver]);
 
   return (
-    <DraftSaverProvider saver={saver}>
+    <DraftAutosaverProvider saver={saver}>
       <EditorStoreProvider initial={initial} deps={deps}>
         <EditorWorkspace workflow={workflow} />
       </EditorStoreProvider>
-    </DraftSaverProvider>
+    </DraftAutosaverProvider>
   );
 }
 
@@ -3361,13 +3361,13 @@ git rm apps/web/src/features/workflows/repository/local-storage-repository.ts \
 
 ```typescript
 import type { WorkflowDetail } from '@wira/contracts';
-import { createInMemoryWorkflowRepository, seedWorkflow } from '../../../test/in-memory-repository';
+import { createFakeWorkflowRepository, seedWorkflow } from '../../../test/fake-workflow-repository';
 import type { WorkflowRepository } from '../repository/workflow-repository';
 ```
 
 (the `@wira/contracts` import goes with the package imports at the top)
 
-2. Replace every `createLocalStorageWorkflowRepository(memoryStorage())` with `createInMemoryWorkflowRepository()`.
+2. Replace every `createLocalStorageWorkflowRepository(memoryStorage())` with `createFakeWorkflowRepository()`.
 3. In "lists workflows with their node count" (rename it to "lists workflows"), replace `await repository.create('Lead pipeline');` with `await seedWorkflow(repository, 'Lead pipeline');` and delete the `getByRole('cell', { name: '1' })` assertion.
 4. In "creates a workflow and opens it", add after the name assertion:
 
@@ -3388,7 +3388,7 @@ import type { WorkflowRepository } from '../repository/workflow-repository';
 
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createInMemoryWorkflowRepository, seedWorkflow } from '../../../test/in-memory-repository';
+import { createFakeWorkflowRepository, seedWorkflow } from '../../../test/fake-workflow-repository';
 import { renderApp } from '../../../test/render-app';
 
 afterEach(() => {
@@ -3398,7 +3398,7 @@ afterEach(() => {
 });
 
 async function openEditor() {
-  const repository = createInMemoryWorkflowRepository();
+  const repository = createFakeWorkflowRepository();
   const created = await seedWorkflow(repository, 'Lead pipeline');
   renderApp(`/workflows/${created.id}`, repository);
   await screen.findByRole('heading', { name: 'Lead pipeline' });
@@ -3411,7 +3411,7 @@ function paletteItem(name: RegExp) {
 }
 
 async function savedNodeTypes(
-  repository: ReturnType<typeof createInMemoryWorkflowRepository>,
+  repository: ReturnType<typeof createFakeWorkflowRepository>,
   id: string,
 ) {
   return (await repository.get(id))?.draftGraph.nodes.map((item) => item.type);
@@ -3471,7 +3471,7 @@ describe('EditorPage', () => {
   });
 
   it('shows the loading state first', async () => {
-    const repository = createInMemoryWorkflowRepository();
+    const repository = createFakeWorkflowRepository();
     const created = await seedWorkflow(repository, 'Lead pipeline');
     renderApp(`/workflows/${created.id}`, repository);
 
@@ -3529,7 +3529,7 @@ describe('EditorPage', () => {
   });
 
   it('reports a failed save in the header until the next save succeeds', async () => {
-    const repository = createInMemoryWorkflowRepository();
+    const repository = createFakeWorkflowRepository();
     const created = await seedWorkflow(repository, 'Lead pipeline');
     vi.spyOn(repository, 'saveDraft').mockRejectedValueOnce(new Error('offline'));
     renderApp(`/workflows/${created.id}`, repository);
@@ -3562,7 +3562,7 @@ describe('EditorPage', () => {
   });
 
   it('opens a workflow without positions laid out and saves nothing until the first edit', async () => {
-    const repository = createInMemoryWorkflowRepository();
+    const repository = createFakeWorkflowRepository();
     const created = await repository.create({
       name: 'Imported',
       graph: {
@@ -3620,7 +3620,7 @@ describe('EditorPage', () => {
   });
 
   it('shows a not-found state for an unknown id', async () => {
-    renderApp('/workflows/missing', createInMemoryWorkflowRepository());
+    renderApp('/workflows/missing', createFakeWorkflowRepository());
     expect(await screen.findByRole('heading', { name: 'Workflow not found' })).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Back to workflows' })).toBeTruthy();
   });
@@ -3651,7 +3651,7 @@ git commit -m "feat(web): save workflows to the API"
 
 **Interfaces:**
 
-- Consumes: Task 4 errors and repository, Task 5 `DraftSaveError`, Task 6 `useDraftSaver`, `useSaveStatus`, `EditorHeader({ workflow })`.
+- Consumes: Task 4 errors and repository, Task 5 `DraftAutosaveError`, Task 6 `useDraftAutosaver`, `useSaveStatus`, `EditorHeader({ workflow })`.
 - Produces: `describeActionError(action: 'publish' | 'run', error): { title: string; description?: string }`, `showActionError(action, error)`; `runQuery(repository, id)`; `PublishBadge({ workflow })`; `RunToast`, `showRunToast(runId)`; `HeaderActions({ workflowId })`.
 
 Until the next M2 spec adds definitions for Condition, Merge and Delay, only trigger-only drafts publish and run; the tests use trigger-only and empty graphs.
@@ -3663,7 +3663,7 @@ Until the next M2 spec adds definitions for Condition, Merge and Delay, only tri
 ```typescript
 import { describe, expect, it } from 'vitest';
 import { ApiError } from '../../../api';
-import { DraftSaveError } from '../repository/draft-saver';
+import { DraftAutosaveError } from '../repository/draft-autosaver';
 import { DraftConflictError, InvalidGraphApiError } from '../repository/workflow-repository';
 import { describeActionError } from './action-errors';
 
@@ -3690,7 +3690,7 @@ describe('describeActionError', () => {
   });
 
   it('asks to save first when the flush failed', () => {
-    const error = new DraftSaveError();
+    const error = new DraftAutosaveError();
     expect(describeActionError('publish', error)).toEqual({
       title: 'Save the workflow before publishing',
       description: error.message,
@@ -3732,7 +3732,7 @@ Expected: FAIL, `./action-errors` missing.
 ```tsx
 import { toast } from 'sonner';
 import { ApiError } from '../../../api';
-import { DraftSaveError } from '../repository/draft-saver';
+import { DraftAutosaveError } from '../repository/draft-autosaver';
 import { DraftConflictError, InvalidGraphApiError } from '../repository/workflow-repository';
 
 export type HeaderAction = 'publish' | 'run';
@@ -3749,7 +3749,7 @@ export function describeActionError(
     const rest = error.issues.length - listed.length;
     return { title, description: [...listed, ...(rest > 0 ? [`and ${rest} more`] : [])].join('\n') };
   }
-  if (error instanceof DraftSaveError) {
+  if (error instanceof DraftAutosaveError) {
     return {
       title: `Save the workflow before ${action === 'publish' ? 'publishing' : 'running'}`,
       description: error.message,
@@ -3783,7 +3783,7 @@ Expected: PASS.
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../../../api';
-import { createInMemoryWorkflowRepository, seedWorkflow } from '../../../test/in-memory-repository';
+import { createFakeWorkflowRepository, seedWorkflow } from '../../../test/fake-workflow-repository';
 import { renderApp } from '../../../test/render-app';
 
 afterEach(() => {
@@ -3792,7 +3792,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-async function openEditor(repository = createInMemoryWorkflowRepository()) {
+async function openEditor(repository = createFakeWorkflowRepository()) {
   const created = await seedWorkflow(repository, 'Lead pipeline');
   renderApp(`/workflows/${created.id}`, repository);
   await screen.findByRole('heading', { name: 'Lead pipeline' });
@@ -3830,7 +3830,7 @@ describe('header actions', () => {
   });
 
   it('lists graph issues when publishing fails validation', async () => {
-    const repository = createInMemoryWorkflowRepository();
+    const repository = createFakeWorkflowRepository();
     const created = await repository.create({ name: 'Empty' });
     renderApp(`/workflows/${created.id}`, repository);
     await screen.findByRole('heading', { name: 'Empty' });
@@ -4027,12 +4027,12 @@ import { workflowKeys } from '../repository/queries';
 import { useWorkflowRepository } from '../repository/repository-context';
 import { showActionError } from './action-errors';
 import { showRunToast } from './run-toast';
-import { useDraftSaver, useSaveStatus } from './store/draft-saver-context';
+import { useDraftAutosaver, useSaveStatus } from './store/draft-autosaver-context';
 
 export function HeaderActions({ workflowId }: { workflowId: string }) {
   const repository = useWorkflowRepository();
   const queryClient = useQueryClient();
-  const saver = useDraftSaver();
+  const saver = useDraftAutosaver();
   const conflict = useSaveStatus() === 'conflict';
 
   const publish = useMutation({
@@ -4120,8 +4120,8 @@ git commit -m "feat(web): publish and test-run workflows from the editor"
 Replace the bullet that starts with "Workflows are stored behind `WorkflowRepository`" with:
 
 ```markdown
-- Workflows come from the API through `WorkflowRepository` (`features/workflows/repository/`): `api-repository.ts` in the app, `src/test/in-memory-repository.ts` in tests. Server data goes through TanStack Query; the open editor document lives in the editor store.
-- Saving: the store calls `deps.save(document)` after every change, undo and redo; the draft saver (`repository/draft-saver.ts`) sends a layout PATCH when only positions changed (same `graph` object as the last confirmed document) and a revision-checked draft PUT otherwise, one request at a time. Components never call the repository to save. Publish and Run call `saver.flush()` first.
+- Workflows come from the API through `WorkflowRepository` (`features/workflows/repository/`): `api-repository.ts` in the app, `src/test/fake-workflow-repository.ts` in tests. Server data goes through TanStack Query; the open editor document lives in the editor store.
+- Saving: the store calls `deps.save(document)` after every change, undo and redo; the draft autosaver (`repository/draft-autosaver.ts`) sends a layout PATCH when only positions changed (same `graph` object as the last confirmed document) and a revision-checked draft PUT otherwise, one request at a time. Components never call the repository to save. Publish and Run call `saver.flush()` first.
 - Node positions live in the workflow layout, never in the graph. Nodes without a stored position get the fallback layout in the browser and are saved with the next edit.
 ```
 
