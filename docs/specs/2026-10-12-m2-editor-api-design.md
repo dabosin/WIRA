@@ -71,6 +71,8 @@ WorkflowVersionSummary = discriminatedUnion('kind', [
   { kind: 'test',      id, workflowId, createdAt },
 ])
 WorkflowVersionDetail  = each variant & { graph: WorkflowGraph, layout: WorkflowLayout }
+PublishedVersionDetail = the published variant of WorkflowVersionDetail (returned by publish)
+WorkflowVersionList    = PublishedVersionSummary[]
 ```
 
 `hasUnpublishedChanges` is `true` when no version is published, or when the draft graph differs from the latest published graph. Layout is ignored.
@@ -95,7 +97,7 @@ Adding columns with constant defaults does not rewrite the tables; dropping `not
 - `saveDraft(db, workspaceId, workflowId, { graph, layout, baseRevision })`: one `update ... set draft_graph, draft_layout, draft_revision = draft_revision + 1, updated_at = now() where id and workspace_id and draft_revision = baseRevision returning`. Returns the updated row (with the two computed fields), or `undefined` when nothing matched.
 - `patchDraftLayout(db, workspaceId, workflowId, positions)`: one `update` statement that merges `positions` into `draft_layout->'positions'`, keeping only keys that are node ids in `draft_graph->'nodes'`. It does not change `draft_revision` or `updated_at`. Returns whether a row matched.
 - `publishDraft` copies `draft_layout` into the version (`kind = 'published'`).
-- `freezeTestSnapshot(db, workspaceId, workflowId)`: in a transaction, reads the workflow's draft graph and layout; if the newest `kind = 'test'` version of that workflow has an equal graph (jsonb equality; layout is ignored, as for `hasUnpublishedChanges`), returns it unchanged; otherwise inserts a new `kind = 'test'` version with the draft graph and layout and `version` and `published_at` null. Returns `undefined` when the workflow does not exist. A reused snapshot keeps the layout it was frozen with: it has the same node ids, possibly in older positions.
+- `freezeTestSnapshot(db, workspaceId, workflowId, { graph, layout })`: takes the graph the service validated (as `publishDraft` does), so a save landing between validation and freezing cannot slip an unvalidated graph into a run. In a transaction it locks the workflow row; if the newest `kind = 'test'` version of that workflow has an equal graph (jsonb equality; layout is ignored, as for `hasUnpublishedChanges`), returns it unchanged; otherwise inserts a new `kind = 'test'` version with the given graph and layout and `version` and `published_at` null. Returns `undefined` when the workflow does not exist. A reused snapshot keeps the layout it was frozen with: it has the same node ids, possibly in older positions.
 - `listVersions` returns only `kind = 'published'`, ordered by `version`.
 
 `publishDraft`, `freezeTestSnapshot` and `appendRunEvent` are the only queries that create version rows or increment counters; `saveDraft` is the only one that increments `draft_revision`. `packages/db/AGENTS.md` is updated to say so.
@@ -129,13 +131,13 @@ interface WorkflowRepository {
   create(input: CreateWorkflowInput): Promise<WorkflowDetail>;
   saveDraft(id: string, input: SaveDraftInput): Promise<WorkflowDetail>;
   patchLayout(id: string, input: PatchLayoutInput): Promise<void>;
-  publish(id: string): Promise<WorkflowVersionDetail>;
+  publish(id: string): Promise<PublishedVersionDetail>;
   startTestRun(id: string, input: StartRunRequest): Promise<RunView>;
   getRun(id: string): Promise<RunView>;
 }
 ```
 
-- `api-repository.ts`: the app default. Uses a new `requestJson(method, path, { body, schema })` in `src/api.ts` that throws `ApiError { status, body }` for non-2xx responses (body parsed as JSON when possible). The repository maps 404 on `get` to `null`, 409 on `saveDraft` to `DraftConflictError`, and 422 on `publish` and `startTestRun` to `InvalidGraphApiError { issues }` (parsed with `InvalidGraphResponse`). Every success body is parsed with its contract schema.
+- `api-repository.ts`: the app default. Uses a new `requestJson(method, path, { body, schema })` in `src/api.ts` that throws `ApiError { status, body }` for non-2xx responses (body parsed as JSON when possible). The repository maps 404 and 400 (an id that is not a UUID) on `get` to `null`, 409 on `saveDraft` to `DraftConflictError`, and 422 on `publish` and `startTestRun` to `InvalidGraphApiError { issues }` (parsed with `InvalidGraphResponse`). Every success body is parsed with its contract schema.
 - `test/in-memory-repository.ts`: a fake with the same behaviour (revisions, conflicts, layout merge, publish, test runs that finish on the next `getRun`), used by component and page tests.
 - `local-storage-repository.ts`, its test and `stored-workflow.ts` are deleted. `repository-context.tsx` defaults to the API repository.
 - `newWorkflowDocument()` (in `editor/model/`) returns the seeded trigger graph and its layout; the create dialog sends both.
