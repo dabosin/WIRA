@@ -1,12 +1,13 @@
 import type { Principal, RunEventView, RunView, StartRunRequest, StepView } from '@wira/contracts';
-import { RunStatus, StepStatus } from '@wira/contracts';
-import { LaunchError, NotFoundError } from '@wira/core';
-import type { RunEventRow, RunRow, StepRow } from '@wira/db';
+import { RunStatus, StepStatus, nodeDefinitions } from '@wira/contracts';
+import { InvalidGraphError, LaunchError, NotFoundError, validateGraph } from '@wira/core';
+import type { RunEventRow, RunRow, StepRow, WorkflowVersionRow } from '@wira/db';
 import type { RunLauncher } from '../../hatchet/launcher';
 import type { RunRepo } from './repo';
 
 export interface RunService {
   start(principal: Principal, versionId: string, input: StartRunRequest): Promise<RunView>;
+  startTest(principal: Principal, workflowId: string, input: StartRunRequest): Promise<RunView>;
   get(principal: Principal, runId: string): Promise<RunView>;
   listEvents(
     principal: Principal,
@@ -59,33 +60,55 @@ function toRunEventView(row: RunEventRow): RunEventView {
 }
 
 export function createRunService(repo: RunRepo, launcher: RunLauncher): RunService {
+  async function launch(
+    principal: Principal,
+    version: WorkflowVersionRow,
+    input: StartRunRequest,
+  ): Promise<RunView> {
+    const run = await repo.insertQueued(principal.workspaceId, {
+      workflowVersionId: version.id,
+      triggerPayload: input.triggerPayload,
+    });
+    let launched: { hatchetRunId: string };
+    try {
+      launched = await launcher.launch({
+        workspaceId: principal.workspaceId,
+        runId: run.id,
+        graph: version.graph,
+        triggerPayload: input.triggerPayload,
+      });
+    } catch {
+      await repo.markLaunchFailed(principal.workspaceId, run.id);
+      throw new LaunchError();
+    }
+    const updated = await repo.setHatchetRunId(
+      principal.workspaceId,
+      run.id,
+      launched.hatchetRunId,
+    );
+    if (!updated) throw new NotFoundError('Run', run.id);
+    return toRunView(updated, []);
+  }
+
   return {
     async start(principal, versionId, input) {
       const version = await repo.findVersion(principal.workspaceId, versionId);
-      if (!version) throw new NotFoundError('WorkflowVersion', versionId);
-      const run = await repo.insertQueued(principal.workspaceId, {
-        workflowVersionId: version.id,
-        triggerPayload: input.triggerPayload,
+      // Test snapshots only run through POST /workflows/:id/test-runs.
+      if (version?.kind !== 'published') throw new NotFoundError('WorkflowVersion', versionId);
+      return launch(principal, version, input);
+    },
+
+    async startTest(principal, workflowId, input) {
+      const workflow = await repo.findWorkflow(principal.workspaceId, workflowId);
+      if (!workflow) throw new NotFoundError('Workflow', workflowId);
+      const issues = validateGraph(workflow.draftGraph, nodeDefinitions);
+      if (issues.length > 0) throw new InvalidGraphError(issues);
+      const version = await repo.freezeTestSnapshot(principal.workspaceId, workflowId, {
+        graph: workflow.draftGraph,
+        layout: workflow.draftLayout,
       });
-      let launched: { hatchetRunId: string };
-      try {
-        launched = await launcher.launch({
-          workspaceId: principal.workspaceId,
-          runId: run.id,
-          graph: version.graph,
-          triggerPayload: input.triggerPayload,
-        });
-      } catch {
-        await repo.markLaunchFailed(principal.workspaceId, run.id);
-        throw new LaunchError();
-      }
-      const updated = await repo.setHatchetRunId(
-        principal.workspaceId,
-        run.id,
-        launched.hatchetRunId,
-      );
-      if (!updated) throw new NotFoundError('Run', run.id);
-      return toRunView(updated, []);
+      if (!version) throw new NotFoundError('Workflow', workflowId);
+      return launch(principal, version, input);
     },
 
     async get(principal, runId) {

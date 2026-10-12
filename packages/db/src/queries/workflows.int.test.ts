@@ -1,12 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import type { WorkflowGraph, WorkflowLayout } from '@wira/contracts';
-import { inArray } from 'drizzle-orm';
+import { eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createDb } from '../client';
 import { runMigrations } from '../migrate';
 import { runs, workflowVersions, workflows, workspaces } from '../schema/index';
 import {
   findWorkflow,
+  freezeTestSnapshot,
   insertWorkflow,
   listVersions,
   listWorkflows,
@@ -192,5 +193,114 @@ describe('workflow drafts', () => {
     const version = await publishDraft(db, workspaceId, row.id, { graph: triggerOnly, layout });
     expect(version).toMatchObject({ kind: 'published', version: 1, layout });
     expect((await listVersions(db, workspaceId, row.id)).map((item) => item.version)).toEqual([1]);
+  });
+});
+
+describe('test snapshots', () => {
+  const moved: WorkflowLayout = { positions: { trigger: { x: 96, y: 48 } } };
+
+  it('freezes the draft without a version number', async () => {
+    const { workspaceId, row } = await workflow();
+
+    const snapshot = await freezeTestSnapshot(db, workspaceId, row.id, {
+      graph: triggerOnly,
+      layout,
+    });
+
+    expect(snapshot).toMatchObject({
+      kind: 'test',
+      version: null,
+      publishedAt: null,
+      graph: triggerOnly,
+      layout,
+    });
+  });
+
+  it('reuses the newest snapshot while the graph is unchanged, keeping its layout', async () => {
+    const { workspaceId, row } = await workflow();
+    const first = await freezeTestSnapshot(db, workspaceId, row.id, { graph: triggerOnly, layout });
+
+    const second = await freezeTestSnapshot(db, workspaceId, row.id, {
+      graph: triggerOnly,
+      layout: moved,
+    });
+
+    expect(second?.id).toBe(first?.id);
+    expect(second?.layout).toEqual(layout);
+  });
+
+  it('creates a new snapshot when the graph changed', async () => {
+    const { workspaceId, row } = await workflow();
+    const first = await freezeTestSnapshot(db, workspaceId, row.id, { graph: triggerOnly, layout });
+
+    const second = await freezeTestSnapshot(db, workspaceId, row.id, {
+      graph: withTransform,
+      layout,
+    });
+
+    expect(second?.id).not.toBe(first?.id);
+    expect(second?.graph).toEqual(withTransform);
+  });
+
+  it('keeps snapshots out of published versions and the version counter', async () => {
+    const { workspaceId, row } = await workflow();
+    await freezeTestSnapshot(db, workspaceId, row.id, { graph: triggerOnly, layout });
+
+    expect(await listVersions(db, workspaceId, row.id)).toEqual([]);
+    expect(await findWorkflow(db, workspaceId, row.id)).toMatchObject({
+      latestVersion: 0,
+      hasUnpublishedChanges: true,
+    });
+  });
+
+  it('returns undefined for a missing workflow', async () => {
+    const { workspaceId } = await workflow();
+    const snapshot = await freezeTestSnapshot(db, workspaceId, randomUUID(), {
+      graph: triggerOnly,
+      layout,
+    });
+    expect(snapshot).toBeUndefined();
+  });
+
+  it('rejects a test row with a version number', async () => {
+    const { workspaceId, row } = await workflow();
+    const error: unknown = await db
+      .insert(workflowVersions)
+      .values({
+        workspaceId,
+        workflowId: row.id,
+        kind: 'test',
+        version: 1,
+        graph: triggerOnly,
+        layout,
+      })
+      .then(
+        () => undefined,
+        (caught: unknown) => caught,
+      );
+
+    expect(error).toBeDefined();
+    const chain: string[] = [];
+    for (let current = error; current instanceof Error; current = current.cause) {
+      const constraint = (current as { constraint?: string }).constraint;
+      chain.push(current.message, constraint ?? '');
+    }
+    expect(chain.join('\n')).toContain('workflow_versions_kind_check');
+  });
+
+  it('does not freeze a snapshot through another workspace', async () => {
+    const { row } = await workflow();
+    const otherId = randomUUID();
+    createdIds.push(otherId);
+    await ensureWorkspace(db, { id: otherId, name: 'Other workspace' });
+
+    const snapshot = await freezeTestSnapshot(db, otherId, row.id, { graph: triggerOnly, layout });
+
+    expect(snapshot).toBeUndefined();
+    const rows = await db
+      .select({ id: workflowVersions.id })
+      .from(workflowVersions)
+      .where(eq(workflowVersions.workflowId, row.id));
+    expect(rows).toEqual([]);
   });
 });

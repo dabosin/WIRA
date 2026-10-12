@@ -141,7 +141,7 @@ function emptyWorkflowRepo(): FakeWorkflowRepo {
   return fakeWorkflowRepo([]);
 }
 
-function fakeRunRepo(workflowRepo: WorkflowRepo): RunRepo & {
+function fakeRunRepo(workflowRepo: FakeWorkflowRepo): RunRepo & {
   runRows: RunRow[];
   eventRows: RunEventRow[];
 } {
@@ -152,6 +152,31 @@ function fakeRunRepo(workflowRepo: WorkflowRepo): RunRepo & {
     runRows,
     eventRows,
     findVersion: (wsId, versionId) => workflowRepo.findVersion(wsId, versionId),
+    findWorkflow: (wsId, workflowId) => workflowRepo.find(wsId, workflowId),
+    freezeTestSnapshot: async (wsId, workflowId, input) => {
+      const workflow = workflowRepo.workflowRows.find(
+        (row) => row.workspaceId === wsId && row.id === workflowId,
+      );
+      if (!workflow) return undefined;
+      const newest = workflowRepo.versionRows
+        .filter((row) => row.workflowId === workflowId && row.kind === 'test')
+        .at(-1);
+      if (newest && JSON.stringify(newest.graph) === JSON.stringify(input.graph)) return newest;
+      const row: WorkflowVersionRow = {
+        id: crypto.randomUUID(),
+        workspaceId: wsId,
+        workflowId,
+        kind: 'test',
+        version: null,
+        graph: structuredClone(input.graph),
+        layout: structuredClone(input.layout),
+        publishedAt: null,
+        createdAt: timestamp,
+        updatedAt: timestamp,
+      };
+      workflowRepo.versionRows.push(row);
+      return row;
+    },
     insertQueued: async (wsId, input) => {
       const row: RunRow = {
         id: crypto.randomUUID(),
@@ -676,5 +701,123 @@ describe('runs API', () => {
     expect(response.statusCode).toBe(200);
     const body = response.json() as Array<{ seq: number }>;
     expect(body.map((event) => event.seq)).toEqual([2, 3]);
+  });
+});
+
+describe('test runs API', () => {
+  async function createWorkflow(payload: object): Promise<string> {
+    const created = await app!.inject({ method: 'POST', url: '/workflows', payload });
+    return (created.json() as { id: string }).id;
+  }
+
+  function testRun(id: string, triggerPayload: object = {}) {
+    return app!.inject({
+      method: 'POST',
+      url: `/workflows/${id}/test-runs`,
+      payload: { triggerPayload },
+    });
+  }
+
+  it('runs the draft as a frozen test snapshot', async () => {
+    const launcher = fakeLauncher();
+    app = appWith([localWorkspace], emptyWorkflowRepo(), { runLauncher: launcher });
+    const id = await createWorkflow({ name: 'Draft', graph: fanOutJoin });
+
+    const response = await testRun(id, { email: 'ada@example.com' });
+
+    expect(response.statusCode).toBe(202);
+    const run = response.json() as { workflowVersionId: string; status: string };
+    expect(run.status).toBe('queued');
+    expect(launcher.launches[0]?.graph).toEqual(fanOutJoin);
+    const version = await app.inject({
+      method: 'GET',
+      url: `/workflow-versions/${run.workflowVersionId}`,
+    });
+    expect(version.json()).toMatchObject({ kind: 'test', workflowId: id, graph: fanOutJoin });
+  });
+
+  it('does not run a test snapshot through the version endpoint', async () => {
+    const launcher = fakeLauncher();
+    app = appWith([localWorkspace], emptyWorkflowRepo(), { runLauncher: launcher });
+    const id = await createWorkflow({ name: 'Draft', graph: fanOutJoin });
+    const { workflowVersionId } = (await testRun(id)).json() as { workflowVersionId: string };
+    launcher.launches.length = 0;
+
+    const response = await app.inject({
+      method: 'POST',
+      url: `/workflow-versions/${workflowVersionId}/runs`,
+      payload: { triggerPayload: {} },
+    });
+
+    expect(response.statusCode).toBe(404);
+    expect(launcher.launches).toEqual([]);
+  });
+
+  it('reuses the snapshot while the draft graph is unchanged', async () => {
+    app = appWith([localWorkspace]);
+    const id = await createWorkflow({ name: 'Draft', graph: fanOutJoin });
+
+    const first = (await testRun(id)).json() as { workflowVersionId: string };
+    const second = (await testRun(id)).json() as { workflowVersionId: string };
+
+    expect(second.workflowVersionId).toBe(first.workflowVersionId);
+  });
+
+  it('keeps test snapshots out of the versions list', async () => {
+    app = appWith([localWorkspace]);
+    const id = await createWorkflow({ name: 'Draft', graph: fanOutJoin });
+    await testRun(id);
+
+    const listed = await app.inject({ method: 'GET', url: `/workflows/${id}/versions` });
+
+    expect(listed.json()).toEqual([]);
+  });
+
+  it('rejects an invalid draft with its issues', async () => {
+    app = appWith([localWorkspace]);
+    const id = await createWorkflow({ name: 'Empty' });
+
+    const response = await testRun(id);
+
+    expect(response.statusCode).toBe(422);
+    const body = response.json() as { issues: Array<{ code: string }> };
+    expect(body.issues.some((issue) => issue.code === 'trigger_count')).toBe(true);
+  });
+
+  it('returns 404 for an unknown workflow', async () => {
+    app = appWith([localWorkspace]);
+
+    const response = await testRun('00000000-0000-4000-8000-000000000099');
+
+    expect(response.statusCode).toBe(404);
+    expect(typeof (response.json() as { message?: unknown }).message).toBe('string');
+  });
+
+  it('returns 503 when launching fails', async () => {
+    const launcher = fakeLauncher({
+      launch: async () => {
+        throw new Error('hatchet unavailable');
+      },
+    });
+    const workflowRepo = emptyWorkflowRepo();
+    const runRepo = fakeRunRepo(workflowRepo);
+    app = appWith([localWorkspace], workflowRepo, { runRepo, runLauncher: launcher });
+    const id = await createWorkflow({ name: 'Draft', graph: fanOutJoin });
+
+    const response = await testRun(id);
+
+    expect(response.statusCode).toBe(503);
+    expect(runRepo.runRows).toHaveLength(1);
+    expect(runRepo.runRows[0]?.status).toBe('failed');
+  });
+
+  it('rejects trigger payloads above 256 KB', async () => {
+    app = appWith([localWorkspace]);
+    const id = await createWorkflow({ name: 'Draft', graph: fanOutJoin });
+
+    const response = await testRun(id, { blob: 'x'.repeat(300_000) });
+
+    expect(response.statusCode).toBe(413);
+    expect(typeof (response.json() as { message?: unknown }).message).toBe('string');
   });
 });

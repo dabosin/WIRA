@@ -1,5 +1,5 @@
 import type { WorkflowGraph, WorkflowLayout, XYPosition } from '@wira/contracts';
-import { and, asc, eq, getTableColumns, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, getTableColumns, sql } from 'drizzle-orm';
 import type { Database } from '../client';
 import {
   workflowVersions,
@@ -183,4 +183,50 @@ export async function findVersion(
     .where(and(eq(workflowVersions.id, versionId), eq(workflowVersions.workspaceId, workspaceId)))
     .limit(1);
   return rows[0];
+}
+
+/**
+ * Freezes the given (already validated) graph as a test snapshot, or returns the newest
+ * test snapshot when its graph is equal. Layout is not compared.
+ */
+export async function freezeTestSnapshot(
+  db: Database,
+  workspaceId: string,
+  workflowId: string,
+  input: { graph: WorkflowGraph; layout: WorkflowLayout },
+): Promise<WorkflowVersionRow | undefined> {
+  return db.transaction(async (tx) => {
+    const [workflow] = await tx
+      .select({ id: workflows.id })
+      .from(workflows)
+      .where(and(eq(workflows.id, workflowId), eq(workflows.workspaceId, workspaceId)))
+      .for('update');
+    if (!workflow) return undefined;
+
+    const [newest] = await tx
+      .select({
+        ...getTableColumns(workflowVersions),
+        sameGraph: sql<boolean>`${workflowVersions.graph} = ${JSON.stringify(input.graph)}::jsonb`,
+      })
+      .from(workflowVersions)
+      .where(
+        and(
+          eq(workflowVersions.workflowId, workflowId),
+          eq(workflowVersions.workspaceId, workspaceId),
+          eq(workflowVersions.kind, 'test'),
+        ),
+      )
+      .orderBy(desc(workflowVersions.createdAt), desc(workflowVersions.id))
+      .limit(1);
+    if (newest?.sameGraph) {
+      const { sameGraph: _sameGraph, ...version } = newest;
+      return version;
+    }
+
+    const [version] = await tx
+      .insert(workflowVersions)
+      .values({ workspaceId, workflowId, kind: 'test', graph: input.graph, layout: input.layout })
+      .returning();
+    return version;
+  });
 }

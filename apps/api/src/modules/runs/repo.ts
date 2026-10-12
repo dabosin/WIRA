@@ -1,7 +1,9 @@
-import type { JsonObject } from '@wira/contracts';
+import type { JsonObject, WorkflowGraph, WorkflowLayout } from '@wira/contracts';
 import {
   findRun,
   findVersion,
+  findWorkflow,
+  freezeTestSnapshot,
   insertRun,
   listRunEvents,
   listSteps,
@@ -12,10 +14,17 @@ import {
   type RunRow,
   type StepRow,
   type WorkflowVersionRow,
+  type WorkflowWithState,
 } from '@wira/db';
 
 export interface RunRepo {
   findVersion(workspaceId: string, versionId: string): Promise<WorkflowVersionRow | undefined>;
+  findWorkflow(workspaceId: string, workflowId: string): Promise<WorkflowWithState | undefined>;
+  freezeTestSnapshot(
+    workspaceId: string,
+    workflowId: string,
+    input: { graph: WorkflowGraph; layout: WorkflowLayout },
+  ): Promise<WorkflowVersionRow | undefined>;
   insertQueued(
     workspaceId: string,
     input: { workflowVersionId: string; triggerPayload: JsonObject },
@@ -34,6 +43,9 @@ export interface RunRepo {
 export function createRunRepo(db: Database): RunRepo {
   return {
     findVersion: (workspaceId, versionId) => findVersion(db, workspaceId, versionId),
+    findWorkflow: (workspaceId, workflowId) => findWorkflow(db, workspaceId, workflowId),
+    freezeTestSnapshot: (workspaceId, workflowId, input) =>
+      freezeTestSnapshot(db, workspaceId, workflowId, input),
     insertQueued: (workspaceId, input) => insertRun(db, workspaceId, input),
     setHatchetRunId: (workspaceId, runId, hatchetRunId) =>
       setRunHatchetId(db, workspaceId, runId, hatchetRunId),

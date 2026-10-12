@@ -2,6 +2,7 @@ import type { FastifyPluginAsyncZod } from '@fastify/type-provider-zod';
 import {
   ErrorResponse,
   IdParams,
+  InvalidGraphResponse,
   MAX_TRIGGER_PAYLOAD_BYTES,
   RunEventList,
   RunEventsQuery,
@@ -29,6 +30,28 @@ export function runRoutes(service: RunService): FastifyPluginAsyncZod {
       },
       async (request, reply) => {
         const run = await service.start(request.principal, request.params.id, request.body);
+        return reply.code(202).send(run);
+      },
+    );
+
+    app.post(
+      '/workflows/:id/test-runs',
+      {
+        bodyLimit: MAX_TRIGGER_PAYLOAD_BYTES,
+        schema: {
+          params: IdParams,
+          body: StartRunRequest,
+          response: {
+            202: RunView,
+            404: ErrorResponse,
+            413: ErrorResponse,
+            422: InvalidGraphResponse,
+            503: ErrorResponse,
+          },
+        },
+      },
+      async (request, reply) => {
+        const run = await service.startTest(request.principal, request.params.id, request.body);
         return reply.code(202).send(run);
       },
     );
