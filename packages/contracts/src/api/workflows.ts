@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { ErrorResponse } from './error';
 import { GraphIssue, WorkflowGraph } from '../workflow/graph';
+import { WorkflowLayout } from '../workflow/layout';
 
 const timestamps = { createdAt: z.iso.datetime(), updatedAt: z.iso.datetime() };
 
@@ -40,3 +41,6 @@ export type InvalidGraphResponse = z.infer<typeof InvalidGraphResponse>;
 
 export const WorkflowList = z.array(WorkflowSummary);
 export const WorkflowVersionList = z.array(WorkflowVersionSummary);
+
+export const PatchLayoutInput = z.object({ positions: WorkflowLayout.shape.positions });
+export type PatchLayoutInput = z.infer<typeof PatchLayoutInput>;
