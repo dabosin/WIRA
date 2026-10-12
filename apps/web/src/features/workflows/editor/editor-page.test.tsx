@@ -2,19 +2,19 @@
 
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { memoryStorage } from '../../../test/memory-storage';
+import { createFakeWorkflowRepository, seedWorkflow } from '../../../test/fake-workflow-repository';
 import { renderApp } from '../../../test/render-app';
-import { createLocalStorageWorkflowRepository } from '../repository/local-storage-repository';
-import type { WorkflowRepository } from '../repository/stored-workflow';
+import type { WorkflowRepository } from '../repository/workflow-repository';
 
 afterEach(() => {
   cleanup();
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 
 async function openEditor() {
-  const repository = createLocalStorageWorkflowRepository(memoryStorage());
-  const created = await repository.create('Lead pipeline');
+  const repository = createFakeWorkflowRepository();
+  const created = await seedWorkflow(repository, 'Lead pipeline');
   renderApp(`/workflows/${created.id}`, repository);
   await screen.findByRole('heading', { name: 'Lead pipeline' });
   return { repository, created };
@@ -25,6 +25,10 @@ function paletteItem(name: RegExp) {
   return within(palette).getByRole('button', { name });
 }
 
+async function savedNodeTypes(repository: WorkflowRepository, id: string) {
+  return (await repository.get(id))?.draftGraph.nodes.map((item) => item.type);
+}
+
 describe('EditorPage', () => {
   it('adds a node from the palette and saves it', async () => {
     const { repository, created } = await openEditor();
@@ -32,11 +36,10 @@ describe('EditorPage', () => {
     fireEvent.click(paletteItem(/^Delay/));
 
     await waitFor(async () => {
-      const saved = await repository.get(created.id);
-      expect(saved?.graph.nodes.map((item) => item.type)).toEqual(['manual-trigger', 'delay']);
-      expect(saved?.graph.edges).toHaveLength(1);
+      expect(await savedNodeTypes(repository, created.id)).toEqual(['manual-trigger', 'delay']);
+      expect((await repository.get(created.id))?.draftGraph.edges).toHaveLength(1);
     });
-    expect(screen.getByText('Saved')).toBeTruthy();
+    expect(await screen.findByText('Saved')).toBeTruthy();
   });
 
   it('deletes a node after confirmation', async () => {
@@ -49,10 +52,9 @@ describe('EditorPage', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'Delete' }));
 
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Delete Merge' })).toBeNull());
-    await waitFor(async () => {
-      const saved = await repository.get(created.id);
-      expect(saved?.graph.nodes.map((item) => item.type)).toEqual(['manual-trigger']);
-    });
+    await waitFor(async () =>
+      expect(await savedNodeTypes(repository, created.id)).toEqual(['manual-trigger']),
+    );
   });
 
   it('keeps the node when the delete dialog is cancelled', async () => {
@@ -75,15 +77,14 @@ describe('EditorPage', () => {
     fireEvent.keyDown(window, { key: 'z', ctrlKey: true });
 
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Delete Delay' })).toBeNull());
-    await waitFor(async () => {
-      const saved = await repository.get(created.id);
-      expect(saved?.graph.nodes.map((item) => item.type)).toEqual(['manual-trigger']);
-    });
+    await waitFor(async () =>
+      expect(await savedNodeTypes(repository, created.id)).toEqual(['manual-trigger']),
+    );
   });
 
   it('shows the loading state first', async () => {
-    const repository = createLocalStorageWorkflowRepository(memoryStorage());
-    const created = await repository.create('Lead pipeline');
+    const repository = createFakeWorkflowRepository();
+    const created = await seedWorkflow(repository, 'Lead pipeline');
     renderApp(`/workflows/${created.id}`, repository);
 
     expect(await screen.findByText('Loading workflow…')).toBeTruthy();
@@ -140,13 +141,10 @@ describe('EditorPage', () => {
   });
 
   it('reports a failed save in the header until the next save succeeds', async () => {
-    const inner = createLocalStorageWorkflowRepository(memoryStorage());
-    const created = await inner.create('Lead pipeline');
-    const save = vi
-      .fn<WorkflowRepository['save']>()
-      .mockRejectedValueOnce(new Error('disk full'))
-      .mockImplementation((input) => inner.save(input));
-    renderApp(`/workflows/${created.id}`, { ...inner, save });
+    const repository = createFakeWorkflowRepository();
+    const created = await seedWorkflow(repository, 'Lead pipeline');
+    vi.spyOn(repository, 'saveDraft').mockRejectedValueOnce(new Error('offline'));
+    renderApp(`/workflows/${created.id}`, repository);
     await screen.findByRole('heading', { name: 'Lead pipeline' });
 
     fireEvent.click(paletteItem(/^Delay/));
@@ -155,12 +153,114 @@ describe('EditorPage', () => {
     fireEvent.click(paletteItem(/^Merge/));
     await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
     expect(screen.getByText('Saved')).toBeTruthy();
+    expect(await savedNodeTypes(repository, created.id)).toEqual([
+      'manual-trigger',
+      'delay',
+      'merge',
+    ]);
+  });
+
+  it('stops saving and offers a reload when the draft changed elsewhere', async () => {
+    const { repository, created } = await openEditor();
+    repository.saveFromElsewhere(created.id, created.draftGraph);
+    const saveDraft = vi.spyOn(repository, 'saveDraft');
+
+    fireEvent.click(paletteItem(/^Delay/));
+
+    expect((await screen.findByRole('alert')).textContent).toContain('Changed elsewhere');
+    fireEvent.click(paletteItem(/^Merge/));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(saveDraft).toHaveBeenCalledTimes(1);
+
+    const reload = vi.fn();
+    vi.stubGlobal('location', { ...window.location, reload });
+    fireEvent.click(screen.getByRole('button', { name: 'Reload' }));
+    expect(reload).toHaveBeenCalledOnce();
+  });
+
+  it('shows "Saving…" while a save is in flight', async () => {
+    const { repository } = await openEditor();
+    const saveDraft = repository.saveDraft.bind(repository);
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    vi.spyOn(repository, 'saveDraft').mockImplementationOnce(async (...args) => {
+      await gate;
+      return saveDraft(...args);
+    });
+
+    fireEvent.click(paletteItem(/^Delay/));
+    expect(await screen.findByText('Saving…')).toBeTruthy();
+
+    release();
+    expect(await screen.findByText('Saved')).toBeTruthy();
+  });
+
+  it('does not cache a save that finishes after the editor was left', async () => {
+    const { repository, created } = await openEditor();
+    const saveDraft = repository.saveDraft.bind(repository);
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const spy = vi.spyOn(repository, 'saveDraft').mockImplementationOnce(async (...args) => {
+      await gate;
+      return saveDraft(...args);
+    });
+    fireEvent.click(paletteItem(/^Delay/));
+    await waitFor(() => expect(spy).toHaveBeenCalledOnce());
+
+    fireEvent.click(screen.getByRole('link', { name: 'Workflows' }));
+    await screen.findByRole('link', { name: 'Lead pipeline' });
+    release();
+    await waitFor(() => expect(spy).toHaveReturned());
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    // Another tab saved a node after our save landed.
+    repository.saveFromElsewhere(created.id, {
+      ...created.draftGraph,
+      nodes: [
+        ...created.draftGraph.nodes,
+        { id: 'merge-external', type: 'merge', typeVersion: 1, parameters: {} },
+      ],
+    });
+
+    fireEvent.click(screen.getByRole('link', { name: 'Lead pipeline' }));
+
+    expect(await screen.findByRole('button', { name: 'Delete Merge' })).toBeTruthy();
+  });
+
+  it('opens a workflow without positions laid out and saves nothing until the first edit', async () => {
+    const repository = createFakeWorkflowRepository();
+    const created = await repository.create({
+      name: 'Imported',
+      graph: {
+        formatVersion: 1,
+        nodes: [
+          { id: 'trigger', type: 'manual-trigger', typeVersion: 1, parameters: {} },
+          { id: 'wait', type: 'delay', typeVersion: 1, parameters: {} },
+        ],
+        edges: [{ id: 'e1', source: 'trigger', target: 'wait' }],
+      },
+    });
+    const saveDraft = vi.spyOn(repository, 'saveDraft');
+    const patchLayout = vi.spyOn(repository, 'patchLayout');
+
+    renderApp(`/workflows/${created.id}`, repository);
+
+    expect(await screen.findByRole('button', { name: 'Delete Delay' })).toBeTruthy();
+    expect(saveDraft).not.toHaveBeenCalled();
+    expect(patchLayout).not.toHaveBeenCalled();
+
+    fireEvent.click(paletteItem(/^Merge/));
+    await waitFor(async () =>
+      expect(
+        Object.keys((await repository.get(created.id))?.draftLayout.positions ?? {}),
+      ).toHaveLength(3),
+    );
   });
 
   it('shows the saved graph when the editor is entered again', async () => {
     await openEditor();
     fireEvent.click(paletteItem(/^Delay/));
     await screen.findByRole('button', { name: 'Delete Delay' });
+    await screen.findByText('Saved');
 
     fireEvent.click(screen.getByRole('link', { name: 'Workflows' }));
     fireEvent.click(await screen.findByRole('link', { name: 'Lead pipeline' }));
@@ -168,24 +268,17 @@ describe('EditorPage', () => {
     expect(await screen.findByRole('button', { name: 'Delete Delay' })).toBeTruthy();
   });
 
-  it('re-reads storage when the editor is entered again', async () => {
+  it('re-reads the server when the editor is entered again', async () => {
     const { repository, created } = await openEditor();
-    fireEvent.click(screen.getByRole('link', { name: 'Workflows' }));
-    fireEvent.click(await screen.findByRole('link', { name: 'Lead pipeline' }));
-    await screen.findByRole('heading', { name: 'Lead pipeline' });
     fireEvent.click(screen.getByRole('link', { name: 'Workflows' }));
     await screen.findByRole('link', { name: 'Lead pipeline' });
     // Another tab saved a node in the meantime.
-    await repository.save({
-      id: created.id,
-      graph: {
-        ...created.graph,
-        nodes: [
-          ...created.graph.nodes,
-          { id: 'delay-external', type: 'delay', typeVersion: 1, parameters: {} },
-        ],
-      },
-      positions: { ...created.positions, 'delay-external': { x: 300, y: 0 } },
+    repository.saveFromElsewhere(created.id, {
+      ...created.draftGraph,
+      nodes: [
+        ...created.draftGraph.nodes,
+        { id: 'delay-external', type: 'delay', typeVersion: 1, parameters: {} },
+      ],
     });
 
     fireEvent.click(screen.getByRole('link', { name: 'Lead pipeline' }));
@@ -194,7 +287,7 @@ describe('EditorPage', () => {
   });
 
   it('shows a not-found state for an unknown id', async () => {
-    renderApp('/workflows/missing', createLocalStorageWorkflowRepository(memoryStorage()));
+    renderApp('/workflows/missing', createFakeWorkflowRepository());
     expect(await screen.findByRole('heading', { name: 'Workflow not found' })).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Back to workflows' })).toBeTruthy();
   });

@@ -1,11 +1,11 @@
 // @vitest-environment happy-dom
 
 import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import type { WorkflowDetail } from '@wira/contracts';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { memoryStorage } from '../../../test/memory-storage';
+import { createFakeWorkflowRepository, seedWorkflow } from '../../../test/fake-workflow-repository';
 import { renderApp } from '../../../test/render-app';
-import { createLocalStorageWorkflowRepository } from '../repository/local-storage-repository';
-import type { StoredWorkflow, WorkflowRepository } from '../repository/stored-workflow';
+import type { WorkflowRepository } from '../repository/workflow-repository';
 
 afterEach(() => {
   cleanup();
@@ -14,22 +14,21 @@ afterEach(() => {
 
 describe('WorkflowsPage', () => {
   it('shows an empty state', async () => {
-    renderApp('/workflows', createLocalStorageWorkflowRepository(memoryStorage()));
+    renderApp('/workflows', createFakeWorkflowRepository());
     expect(await screen.findByText('No workflows yet.')).toBeTruthy();
   });
 
-  it('lists workflows with their node count', async () => {
-    const repository = createLocalStorageWorkflowRepository(memoryStorage());
-    await repository.create('Lead pipeline');
+  it('lists workflows', async () => {
+    const repository = createFakeWorkflowRepository();
+    await seedWorkflow(repository, 'Lead pipeline');
 
     renderApp('/workflows', repository);
 
     expect(await screen.findByRole('link', { name: 'Lead pipeline' })).toBeTruthy();
-    expect(screen.getByRole('cell', { name: '1' })).toBeTruthy();
   });
 
   it('keeps Create disabled until a name is entered', async () => {
-    renderApp('/workflows', createLocalStorageWorkflowRepository(memoryStorage()));
+    renderApp('/workflows', createFakeWorkflowRepository());
 
     fireEvent.click(await screen.findByRole('button', { name: 'Create workflow' }));
 
@@ -40,7 +39,7 @@ describe('WorkflowsPage', () => {
   });
 
   it('creates a workflow and opens it', async () => {
-    const repository = createLocalStorageWorkflowRepository(memoryStorage());
+    const repository = createFakeWorkflowRepository();
     const { router } = renderApp('/workflows', repository);
 
     fireEvent.click(await screen.findByRole('button', { name: 'Create workflow' }));
@@ -53,10 +52,15 @@ describe('WorkflowsPage', () => {
     const [created] = await repository.list();
     expect(created?.name).toBe('Lead pipeline');
     expect(router.state.location.pathname).toBe(`/workflows/${created?.id}`);
+    const detail = await repository.get(created?.id ?? '');
+    expect(detail?.draftGraph.nodes.map((item) => item.type)).toEqual(['manual-trigger']);
+    expect(Object.keys(detail?.draftLayout.positions ?? {})).toEqual([
+      detail?.draftGraph.nodes[0]?.id,
+    ]);
   });
 
   it('stores a padded name trimmed', async () => {
-    const repository = createLocalStorageWorkflowRepository(memoryStorage());
+    const repository = createFakeWorkflowRepository();
     const { router } = renderApp('/workflows', repository);
 
     fireEvent.click(await screen.findByRole('button', { name: 'Create workflow' }));
@@ -69,7 +73,7 @@ describe('WorkflowsPage', () => {
   });
 
   it('creates a workflow when the form is submitted from the Name field', async () => {
-    const repository = createLocalStorageWorkflowRepository(memoryStorage());
+    const repository = createFakeWorkflowRepository();
     const { router } = renderApp('/workflows', repository);
 
     fireEvent.click(await screen.findByRole('button', { name: 'Create workflow' }));
@@ -85,7 +89,7 @@ describe('WorkflowsPage', () => {
   });
 
   it('clears the typed name when the dialog is cancelled and reopened', async () => {
-    renderApp('/workflows', createLocalStorageWorkflowRepository(memoryStorage()));
+    renderApp('/workflows', createFakeWorkflowRepository());
 
     fireEvent.click(await screen.findByRole('button', { name: 'Create workflow' }));
     fireEvent.change(await screen.findByLabelText('Name'), { target: { value: 'Draft' } });
@@ -97,7 +101,7 @@ describe('WorkflowsPage', () => {
   });
 
   it('clears the typed name when the dialog is closed with Escape', async () => {
-    renderApp('/workflows', createLocalStorageWorkflowRepository(memoryStorage()));
+    renderApp('/workflows', createFakeWorkflowRepository());
 
     fireEvent.click(await screen.findByRole('button', { name: 'Create workflow' }));
     const name = await screen.findByLabelText('Name');
@@ -111,7 +115,7 @@ describe('WorkflowsPage', () => {
 
   it('clears a previous error when the dialog is closed and reopened', async () => {
     const failing: WorkflowRepository = {
-      ...createLocalStorageWorkflowRepository(memoryStorage()),
+      ...createFakeWorkflowRepository(),
       create: () => Promise.reject(new Error('storage is full')),
     };
     renderApp('/workflows', failing);
@@ -130,13 +134,13 @@ describe('WorkflowsPage', () => {
 
   describe('while a create is pending', () => {
     function pendingRepository() {
-      const inner = createLocalStorageWorkflowRepository(memoryStorage());
+      const inner = createFakeWorkflowRepository();
       let resolveCreate: () => void = () => {};
       const repository: WorkflowRepository = {
         ...inner,
-        create: (name) =>
-          new Promise<StoredWorkflow>((resolve) => {
-            resolveCreate = () => resolve(inner.create(name));
+        create: (input) =>
+          new Promise<WorkflowDetail>((resolve) => {
+            resolveCreate = () => resolve(inner.create(input));
           }),
       };
       return { repository, finish: () => resolveCreate() };

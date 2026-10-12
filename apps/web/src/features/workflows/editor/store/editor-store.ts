@@ -27,7 +27,8 @@ export interface EditorSnapshot {
 }
 
 export interface EditorDeps {
-  save: (snapshot: EditorSnapshot) => Promise<void>;
+  /** Called after every accepted change, undo and redo; must not throw. */
+  save: (document: EditorDocument) => void;
   createId?: () => string;
 }
 
@@ -45,7 +46,6 @@ export interface EditorState {
   future: EditorDocument[];
   view: EditorView;
   ui: EditorUiState;
-  saveStatus: 'saved' | 'error';
   dispatch: (command: EditorCommand) => boolean;
   undo: () => void;
   redo: () => void;
@@ -81,25 +81,6 @@ export function createEditorStore(initial: EditorSnapshot, deps: EditorDeps): Ed
   const document = withFallbackPositions({ graph: initial.graph, positions: initial.positions });
 
   return createStore<EditorState>()((set, get) => {
-    let latestSave = 0;
-
-    /**
-     * Saves immediately after every accepted change, so several can be in flight at once.
-     * Only the newest one reports a status: a slow older save that settles late must not overwrite it.
-     */
-    async function persist(): Promise<void> {
-      const { workflowId, document: current } = get();
-      latestSave += 1;
-      const sequence = latestSave;
-      let status: EditorState['saveStatus'] = 'saved';
-      try {
-        await deps.save({ id: workflowId, graph: current.graph, positions: current.positions });
-      } catch {
-        status = 'error';
-      }
-      if (sequence === latestSave) set({ saveStatus: status });
-    }
-
     /** Applies a new history state, rebuilds the view, drops UI state that points at removed nodes, and saves. */
     function commit(next: HistoryState, focusNodeId?: string | null): void {
       set((state) => {
@@ -120,7 +101,7 @@ export function createEditorStore(initial: EditorSnapshot, deps: EditorDeps): Ed
           },
         };
       });
-      void persist();
+      deps.save(next.document);
     }
 
     return {
@@ -135,7 +116,6 @@ export function createEditorStore(initial: EditorSnapshot, deps: EditorDeps): Ed
         pendingDeleteNodeId: null,
         focusNodeId: null,
       },
-      saveStatus: 'saved',
 
       dispatch: (command) => {
         const state = get();

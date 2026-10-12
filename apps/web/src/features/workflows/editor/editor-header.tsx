@@ -1,11 +1,12 @@
-import { ArrowLeft, CheckCircle, Plus, WarningCircle } from '@phosphor-icons/react';
+import { ArrowLeft, Plus } from '@phosphor-icons/react';
 import { Link } from '@tanstack/react-router';
+import type { WorkflowDetail } from '@wira/contracts';
 import { Button } from '../../../components/ui/button';
+import { SaveStatusIndicator } from './save-status';
 import { useEditorStore } from './store/editor-store-context';
 import { usePaletteVisible } from './store/use-palette-visible';
 
-export function EditorHeader({ name }: { name: string }) {
-  const saveStatus = useEditorStore((state) => state.saveStatus);
+export function EditorHeader({ workflow }: { workflow: WorkflowDetail }) {
   const paletteVisible = usePaletteVisible();
   const openPalette = useEditorStore((state) => state.openPalette);
   const closePalette = useEditorStore((state) => state.closePalette);
@@ -22,19 +23,9 @@ export function EditorHeader({ name }: { name: string }) {
       <span className="text-label-tertiary" aria-hidden="true">
         /
       </span>
-      <h1 className="min-w-0 truncate text-sm font-semibold">{name}</h1>
+      <h1 className="min-w-0 truncate text-sm font-semibold">{workflow.name}</h1>
       <div className="ml-auto flex items-center gap-3">
-        {saveStatus === 'error' ? (
-          <span role="alert" className="flex items-center gap-1 text-xs text-danger">
-            <WarningCircle className="size-4" aria-hidden="true" />
-            Couldn't save
-          </span>
-        ) : (
-          <span className="flex items-center gap-1 text-xs text-label-secondary">
-            <CheckCircle className="size-4 text-success" aria-hidden="true" />
-            Saved
-          </span>
-        )}
+        <SaveStatusIndicator />
         <Button
           size="sm"
           variant={paletteVisible ? 'secondary' : 'default'}

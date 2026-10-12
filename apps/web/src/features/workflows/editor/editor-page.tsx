@@ -1,14 +1,16 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useParams } from '@tanstack/react-router';
-import { useState } from 'react';
-import { saveWorkflow, workflowQuery } from '../repository/queries';
+import type { WorkflowDetail } from '@wira/contracts';
+import { useEffect, useState } from 'react';
+import { createDraftAutosaver } from '../repository/draft-autosaver';
+import { onDraftSaved, workflowQuery } from '../repository/queries';
 import { useWorkflowRepository } from '../repository/repository-context';
-import type { StoredWorkflow } from '../repository/stored-workflow';
 import { WorkflowCanvas } from './canvas/workflow-canvas';
 import { DeleteNodeDialog } from './delete-node-dialog';
 import { NodeDetailsPanel } from './details/node-details-panel';
 import { EditorHeader } from './editor-header';
 import { NodePalette } from './palette/node-palette';
+import { DraftAutosaverProvider } from './store/draft-autosaver-context';
 import type { EditorDeps } from './store/editor-store';
 import { EditorStoreProvider, useEditorStore } from './store/editor-store-context';
 import { useEditorShortcuts } from './store/editor-shortcuts';
@@ -17,11 +19,11 @@ import { usePaletteVisible } from './store/use-palette-visible';
 export function EditorPage() {
   const { workflowId } = useParams({ from: '/workflows/$workflowId' });
   const repository = useWorkflowRepository();
-  // The open editor owns the document; saves only write it back to the cache.
+  // The open editor owns the document; the query only feeds header data (name, publish state).
   const workflow = useQuery({
     ...workflowQuery(repository, workflowId),
     staleTime: Infinity,
-    // Drop the cache on leaving, so the next visit re-reads storage instead of a stale copy.
+    // Drop the cache on leaving, so the next visit reads the server instead of a stale copy.
     gcTime: 0,
   });
 
@@ -51,29 +53,51 @@ export function EditorPage() {
   return <WorkflowEditor key={workflow.data.id} workflow={workflow.data} />;
 }
 
-function WorkflowEditor({ workflow }: { workflow: StoredWorkflow }) {
+function WorkflowEditor({ workflow }: { workflow: WorkflowDetail }) {
   const repository = useWorkflowRepository();
   const queryClient = useQueryClient();
-  // Built once: the store keeps the first `deps` it receives. The header reports save errors.
-  const [deps] = useState<EditorDeps>(() => ({
-    save: (snapshot) => saveWorkflow(repository, queryClient, snapshot),
+  // Built once per opened workflow, like the store. Later query updates only refresh header data.
+  const [initial] = useState(() => ({
+    id: workflow.id,
+    graph: workflow.draftGraph,
+    positions: workflow.draftLayout.positions,
   }));
+  const [saver] = useState(() =>
+    createDraftAutosaver({
+      repository,
+      workflowId: workflow.id,
+      confirmed: { graph: initial.graph, positions: initial.positions },
+      revision: workflow.draftRevision,
+      onSaved: (detail) => onDraftSaved(queryClient, detail),
+    }),
+  );
+  const [deps] = useState<EditorDeps>(() => ({ save: (document) => saver.save(document) }));
+
+  useEffect(() => {
+    function warnAboutUnsavedChanges(event: BeforeUnloadEvent) {
+      if (saver.hasUnsavedChanges()) event.preventDefault();
+    }
+    window.addEventListener('beforeunload', warnAboutUnsavedChanges);
+    return () => window.removeEventListener('beforeunload', warnAboutUnsavedChanges);
+  }, [saver]);
 
   return (
-    <EditorStoreProvider initial={workflow} deps={deps}>
-      <EditorWorkspace name={workflow.name} />
-    </EditorStoreProvider>
+    <DraftAutosaverProvider saver={saver}>
+      <EditorStoreProvider initial={initial} deps={deps}>
+        <EditorWorkspace workflow={workflow} />
+      </EditorStoreProvider>
+    </DraftAutosaverProvider>
   );
 }
 
-function EditorWorkspace({ name }: { name: string }) {
+function EditorWorkspace({ workflow }: { workflow: WorkflowDetail }) {
   useEditorShortcuts();
   const hasSelection = useEditorStore((state) => state.ui.selectedNodeId !== null);
   const paletteVisible = usePaletteVisible();
 
   return (
     <div className="flex h-full flex-col">
-      <EditorHeader name={name} />
+      <EditorHeader workflow={workflow} />
       <div className="flex min-h-0 flex-1">
         <div className="min-w-0 flex-1">
           <WorkflowCanvas />

@@ -1,13 +1,13 @@
 import { createContext, useContext, type ReactNode } from 'react';
-import { createLocalStorageWorkflowRepository } from './local-storage-repository';
-import type { WorkflowRepository } from './stored-workflow';
+import { createApiWorkflowRepository } from './api-repository';
+import type { WorkflowRepository } from './workflow-repository';
 
 const WorkflowRepositoryContext = createContext<WorkflowRepository | null>(null);
 
 let defaultRepository: WorkflowRepository | undefined;
 
 function getDefaultRepository(): WorkflowRepository {
-  defaultRepository ??= createLocalStorageWorkflowRepository(window.localStorage);
+  defaultRepository ??= createApiWorkflowRepository();
   return defaultRepository;
 }
 

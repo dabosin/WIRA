@@ -5,30 +5,13 @@ import { HISTORY_LIMIT, createEditorStore, type EditorDeps } from './editor-stor
 
 const triggerOnly = doc([node('trigger', 'manual-trigger')], [], { trigger: { x: 0, y: 0 } });
 
-function setup(
-  document: EditorDocument = triggerOnly,
-  save = vi.fn<EditorDeps['save']>(async () => {}),
-) {
+function setup(document: EditorDocument = triggerOnly, save = vi.fn<EditorDeps['save']>()) {
   let next = 0;
   const store = createEditorStore(
     { id: 'workflow-1', graph: document.graph, positions: document.positions },
     { save, createId: () => `id-${++next}` },
   );
   return { store, save };
-}
-
-function deferred() {
-  let resolve!: () => void;
-  let reject!: (error: unknown) => void;
-  const promise = new Promise<void>((res, rej) => {
-    resolve = res;
-    reject = rej;
-  });
-  return { promise, resolve, reject };
-}
-
-async function flushPromises() {
-  await new Promise((resolve) => setTimeout(resolve, 0));
 }
 
 describe('createEditorStore', () => {
@@ -61,11 +44,7 @@ describe('dispatch', () => {
     expect(state.view.nodes.some((item) => item.id === 'delay-id-1')).toBe(true);
     expect(state.ui.focusNodeId).toBe('delay-id-1');
     expect(save).toHaveBeenCalledTimes(1);
-    expect(save).toHaveBeenCalledWith({
-      id: 'workflow-1',
-      graph: state.document.graph,
-      positions: state.document.positions,
-    });
+    expect(save).toHaveBeenCalledWith(state.document);
   });
 
   it('ignores a rejected command', () => {
@@ -87,18 +66,6 @@ describe('dispatch', () => {
     expect(store.getState().past).toHaveLength(HISTORY_LIMIT);
   });
 
-  it('reports a failed save and recovers on the next one', async () => {
-    const save = vi
-      .fn<EditorDeps['save']>()
-      .mockRejectedValueOnce(new Error('quota exceeded'))
-      .mockResolvedValue(undefined);
-    const { store } = setup(triggerOnly, save);
-    store.getState().dispatch({ type: 'addNode', nodeType: 'delay' });
-    await vi.waitFor(() => expect(store.getState().saveStatus).toBe('error'));
-    store.getState().dispatch({ type: 'addNode', nodeType: 'merge' });
-    await vi.waitFor(() => expect(store.getState().saveStatus).toBe('saved'));
-  });
-
   it('saves after each command, in order, with the document as of that call', () => {
     const { store, save } = setup();
     store.getState().dispatch({ type: 'addNode', nodeType: 'delay' });
@@ -107,54 +74,23 @@ describe('dispatch', () => {
     const afterSecond = store.getState().document;
 
     expect(save).toHaveBeenCalledTimes(2);
-    expect(save).toHaveBeenNthCalledWith(1, {
-      id: 'workflow-1',
-      graph: afterFirst.graph,
-      positions: afterFirst.positions,
-    });
-    expect(save).toHaveBeenNthCalledWith(2, {
-      id: 'workflow-1',
-      graph: afterSecond.graph,
-      positions: afterSecond.positions,
-    });
+    expect(save).toHaveBeenNthCalledWith(1, afterFirst);
+    expect(save).toHaveBeenNthCalledWith(2, afterSecond);
     expect(afterFirst.graph.nodes).toHaveLength(2);
     expect(afterSecond.graph.nodes).toHaveLength(3);
   });
 
-  it('keeps the newest save result when an older save fails afterwards', async () => {
-    const first = deferred();
-    const second = deferred();
-    const save = vi
-      .fn<EditorDeps['save']>()
-      .mockReturnValueOnce(first.promise)
-      .mockReturnValueOnce(second.promise);
-    const { store } = setup(triggerOnly, save);
+  it('saves on undo and redo with the restored document', () => {
+    const { store, save } = setup();
     store.getState().dispatch({ type: 'addNode', nodeType: 'delay' });
-    store.getState().dispatch({ type: 'addNode', nodeType: 'merge' });
 
-    second.resolve();
-    await vi.waitFor(() => expect(store.getState().saveStatus).toBe('saved'));
-    first.reject(new Error('stale failure'));
-    await flushPromises();
-    expect(store.getState().saveStatus).toBe('saved');
-  });
+    store.getState().undo();
+    expect(save).toHaveBeenLastCalledWith(triggerOnly);
+    expect(save.mock.lastCall?.[0]).toBe(store.getState().document);
 
-  it('keeps the newest save result when an older save succeeds afterwards', async () => {
-    const first = deferred();
-    const second = deferred();
-    const save = vi
-      .fn<EditorDeps['save']>()
-      .mockReturnValueOnce(first.promise)
-      .mockReturnValueOnce(second.promise);
-    const { store } = setup(triggerOnly, save);
-    store.getState().dispatch({ type: 'addNode', nodeType: 'delay' });
-    store.getState().dispatch({ type: 'addNode', nodeType: 'merge' });
-
-    second.reject(new Error('latest failure'));
-    await vi.waitFor(() => expect(store.getState().saveStatus).toBe('error'));
-    first.resolve();
-    await flushPromises();
-    expect(store.getState().saveStatus).toBe('error');
+    store.getState().redo();
+    expect(save).toHaveBeenCalledTimes(3);
+    expect(save).toHaveBeenLastCalledWith(store.getState().document);
   });
 });
 

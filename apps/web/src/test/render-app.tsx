@@ -3,7 +3,7 @@ import { createMemoryHistory, RouterProvider } from '@tanstack/react-router';
 import { render } from '@testing-library/react';
 import { vi } from 'vitest';
 import { WorkflowRepositoryProvider } from '../features/workflows/repository/repository-context';
-import type { WorkflowRepository } from '../features/workflows/repository/stored-workflow';
+import type { WorkflowRepository } from '../features/workflows/repository/workflow-repository';
 import { createAppRouter } from '../router';
 import { mockReactFlow } from './react-flow-mock';
 
