@@ -1,6 +1,13 @@
-import type { InterpreterInput, WorkflowGraph } from '@wira/contracts';
+import type { InterpreterInput, WorkflowDetail, WorkflowGraph } from '@wira/contracts';
 import { createLocalPrincipal, fanOutJoin } from '@wira/core';
-import type { RunEventRow, RunRow, WorkflowRow, WorkflowVersionRow, WorkspaceRow } from '@wira/db';
+import type {
+  RunEventRow,
+  RunRow,
+  WorkflowRow,
+  WorkflowVersionRow,
+  WorkflowWithState,
+  WorkspaceRow,
+} from '@wira/db';
 import { afterEach, describe, expect, it } from 'vitest';
 import { buildApp } from './app';
 import type { RunLauncher } from './hatchet/launcher';
@@ -25,42 +32,81 @@ function fakeRepo(rows: WorkspaceRow[]): WorkspaceRepo {
   return { findById: async (id) => rows.find((row) => row.id === id) };
 }
 
+type FakeWorkflowRepo = WorkflowRepo & {
+  workflowRows: WorkflowRow[];
+  versionRows: WorkflowVersionRow[];
+};
+
 function fakeWorkflowRepo(
   workflows: WorkflowRow[],
   versions: WorkflowVersionRow[] = [],
-): WorkflowRepo {
+): FakeWorkflowRepo {
   const workflowRows = [...workflows];
   const versionRows = [...versions];
 
+  function withState(row: WorkflowRow): WorkflowWithState {
+    const latest = versionRows
+      .filter((version) => version.workflowId === row.id && version.kind === 'published')
+      .sort((a, b) => (b.version ?? 0) - (a.version ?? 0))[0];
+    return {
+      ...row,
+      hasUnpublishedChanges:
+        !latest || JSON.stringify(latest.graph) !== JSON.stringify(row.draftGraph),
+    };
+  }
+
+  function findRow(wsId: string, workflowId: string) {
+    return workflowRows.find((row) => row.workspaceId === wsId && row.id === workflowId);
+  }
+
   return {
+    workflowRows,
+    versionRows,
     create: async (wsId, input) => {
       const row: WorkflowRow = {
         id: crypto.randomUUID(),
         workspaceId: wsId,
         name: input.name,
         draftGraph: input.draftGraph,
+        draftLayout: input.draftLayout,
+        draftRevision: 0,
         latestVersion: 0,
         createdAt: timestamp,
         updatedAt: timestamp,
       };
       workflowRows.push(row);
-      return row;
+      return withState(row);
     },
     list: async (wsId) =>
       workflowRows
         .filter((row) => row.workspaceId === wsId)
-        .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime()),
-    find: async (wsId, workflowId) =>
-      workflowRows.find((row) => row.workspaceId === wsId && row.id === workflowId),
-    saveDraft: async (wsId, workflowId, graph) => {
-      const row = workflowRows.find((item) => item.workspaceId === wsId && item.id === workflowId);
-      if (!row) return undefined;
-      row.draftGraph = graph;
-      row.updatedAt = timestamp;
-      return row;
+        .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())
+        .map(withState),
+    find: async (wsId, workflowId) => {
+      const row = findRow(wsId, workflowId);
+      return row && withState(row);
     },
-    publish: async (wsId, workflowId, graph) => {
-      const row = workflowRows.find((item) => item.workspaceId === wsId && item.id === workflowId);
+    saveDraft: async (wsId, workflowId, input) => {
+      const row = findRow(wsId, workflowId);
+      if (!row || row.draftRevision !== input.baseRevision) return undefined;
+      row.draftGraph = input.graph;
+      row.draftLayout = input.layout;
+      row.draftRevision += 1;
+      row.updatedAt = timestamp;
+      return withState(row);
+    },
+    patchLayout: async (wsId, workflowId, positions) => {
+      const row = findRow(wsId, workflowId);
+      if (!row) return false;
+      const known = new Set(row.draftGraph.nodes.map((node) => node.id));
+      const kept = Object.entries(positions).filter(([id]) => known.has(id));
+      row.draftLayout = {
+        positions: { ...row.draftLayout.positions, ...Object.fromEntries(kept) },
+      };
+      return true;
+    },
+    publish: async (wsId, workflowId, input) => {
+      const row = findRow(wsId, workflowId);
       if (!row) return undefined;
       row.latestVersion += 1;
       row.updatedAt = timestamp;
@@ -68,8 +114,10 @@ function fakeWorkflowRepo(
         id: crypto.randomUUID(),
         workspaceId: wsId,
         workflowId,
+        kind: 'published',
         version: row.latestVersion,
-        graph: structuredClone(graph),
+        graph: structuredClone(input.graph),
+        layout: structuredClone(input.layout),
         publishedAt: timestamp,
         createdAt: timestamp,
         updatedAt: timestamp,
@@ -79,14 +127,17 @@ function fakeWorkflowRepo(
     },
     listVersions: async (wsId, workflowId) =>
       versionRows
-        .filter((row) => row.workspaceId === wsId && row.workflowId === workflowId)
-        .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime()),
+        .filter(
+          (row) =>
+            row.workspaceId === wsId && row.workflowId === workflowId && row.kind === 'published',
+        )
+        .sort((a, b) => (a.version ?? 0) - (b.version ?? 0)),
     findVersion: async (wsId, versionId) =>
       versionRows.find((row) => row.workspaceId === wsId && row.id === versionId),
   };
 }
 
-function emptyWorkflowRepo(): WorkflowRepo {
+function emptyWorkflowRepo(): FakeWorkflowRepo {
   return fakeWorkflowRepo([]);
 }
 
@@ -162,7 +213,7 @@ function fakeLauncher(impl?: Partial<RunLauncher>): RunLauncher & { launches: In
 
 function appWith(
   rows: WorkspaceRow[],
-  workflowRepo: WorkflowRepo = emptyWorkflowRepo(),
+  workflowRepo: FakeWorkflowRepo = emptyWorkflowRepo(),
   options: { runRepo?: RunRepo; runLauncher?: RunLauncher } = {},
 ) {
   const runRepo = options.runRepo ?? fakeRunRepo(workflowRepo);
@@ -235,80 +286,150 @@ describe('GET /workspaces/current', () => {
 });
 
 describe('workflows API', () => {
-  it('creates a workflow with an empty draft graph', async () => {
+  const layout = { positions: { trigger: { x: 0, y: 0 } } };
+
+  async function createWorkflow(payload: object = { name: 'Leads' }): Promise<WorkflowDetail> {
+    const created = await app!.inject({ method: 'POST', url: '/workflows', payload });
+    expect(created.statusCode).toBe(201);
+    return created.json() as WorkflowDetail;
+  }
+
+  function saveDraft(id: string, payload: object) {
+    return app!.inject({ method: 'PUT', url: `/workflows/${id}/draft`, payload });
+  }
+
+  it('creates a workflow with an empty draft graph and layout', async () => {
     app = appWith([localWorkspace]);
 
-    const response = await app.inject({
-      method: 'POST',
-      url: '/workflows',
-      payload: { name: 'Leads' },
-    });
-
-    expect(response.statusCode).toBe(201);
-    expect(response.json()).toMatchObject({
+    expect(await createWorkflow()).toMatchObject({
       name: 'Leads',
       latestVersion: 0,
       draftGraph: { formatVersion: 1, nodes: [], edges: [] },
+      draftLayout: { positions: {} },
+      draftRevision: 0,
+      hasUnpublishedChanges: true,
     });
   });
 
-  it('saves and returns a draft graph', async () => {
+  it('creates a workflow with a layout, keeping only positions of its nodes', async () => {
     app = appWith([localWorkspace]);
 
-    const created = await app.inject({
-      method: 'POST',
-      url: '/workflows',
-      payload: { name: 'Leads' },
+    const created = await createWorkflow({
+      name: 'Leads',
+      graph: fanOutJoin,
+      layout: { positions: { ...layout.positions, ghost: { x: 1, y: 1 } } },
     });
-    const { id } = created.json() as { id: string };
+
+    expect(created.draftLayout).toEqual(layout);
+  });
+
+  it('saves a draft against the current revision', async () => {
+    app = appWith([localWorkspace]);
+    const { id } = await createWorkflow();
     const graph = fanOutJoin satisfies WorkflowGraph;
 
-    const saved = await app.inject({
-      method: 'PUT',
-      url: `/workflows/${id}/draft`,
-      payload: { graph },
-    });
-    expect(saved.statusCode).toBe(200);
+    const saved = await saveDraft(id, { graph, layout, baseRevision: 0 });
 
+    expect(saved.statusCode).toBe(200);
+    expect(saved.json()).toMatchObject({
+      draftGraph: graph,
+      draftLayout: layout,
+      draftRevision: 1,
+    });
     const fetched = await app.inject({ method: 'GET', url: `/workflows/${id}` });
-    expect(fetched.statusCode).toBe(200);
-    expect(fetched.json()).toMatchObject({ id, draftGraph: graph });
+    expect(fetched.json()).toMatchObject({ id, draftGraph: graph, draftRevision: 1 });
   });
 
-  it('publishes a valid draft as version 1', async () => {
+  it('drops positions of nodes that are not in the saved graph', async () => {
     app = appWith([localWorkspace]);
+    const { id } = await createWorkflow();
 
-    const created = await app.inject({
-      method: 'POST',
-      url: '/workflows',
-      payload: { name: 'Fan-out' },
+    const saved = await saveDraft(id, {
+      graph: fanOutJoin,
+      layout: { positions: { ...layout.positions, ghost: { x: 1, y: 1 } } },
+      baseRevision: 0,
     });
-    const { id } = created.json() as { id: string };
-    await app.inject({
-      method: 'PUT',
-      url: `/workflows/${id}/draft`,
-      payload: { graph: fanOutJoin },
+
+    expect((saved.json() as WorkflowDetail).draftLayout).toEqual(layout);
+  });
+
+  it('rejects a draft saved against an old revision', async () => {
+    app = appWith([localWorkspace]);
+    const { id } = await createWorkflow();
+    await saveDraft(id, { graph: fanOutJoin, layout, baseRevision: 0 });
+
+    const stale = await saveDraft(id, { graph: fanOutJoin, layout, baseRevision: 0 });
+
+    expect(stale.statusCode).toBe(409);
+    expect(stale.json()).toEqual({
+      statusCode: 409,
+      error: 'Conflict',
+      message: `Workflow ${id} was changed by another save`,
     });
+  });
+
+  it('returns 404 when saving the draft of an unknown workflow', async () => {
+    app = appWith([localWorkspace]);
+    const missingId = '00000000-0000-4000-8000-000000000099';
+
+    const response = await saveDraft(missingId, { graph: fanOutJoin, layout, baseRevision: 0 });
+
+    expect(response.statusCode).toBe(404);
+  });
+
+  it('patches layout positions without changing the revision', async () => {
+    app = appWith([localWorkspace]);
+    const { id } = await createWorkflow({ name: 'Leads', graph: fanOutJoin, layout });
+
+    const patched = await app.inject({
+      method: 'PATCH',
+      url: `/workflows/${id}/layout`,
+      payload: { positions: { name: { x: 324, y: 0 }, ghost: { x: 1, y: 1 } } },
+    });
+
+    expect(patched.statusCode).toBe(204);
+    expect(patched.body).toBe('');
+    const fetched = (await app.inject({ method: 'GET', url: `/workflows/${id}` })).json();
+    expect(fetched).toMatchObject({
+      draftRevision: 0,
+      draftLayout: { positions: { trigger: { x: 0, y: 0 }, name: { x: 324, y: 0 } } },
+    });
+  });
+
+  it('returns 404 when patching the layout of an unknown workflow', async () => {
+    app = appWith([localWorkspace]);
+    const missingId = '00000000-0000-4000-8000-000000000099';
+
+    const response = await app.inject({
+      method: 'PATCH',
+      url: `/workflows/${missingId}/layout`,
+      payload: { positions: {} },
+    });
+
+    expect(response.statusCode).toBe(404);
+  });
+
+  it('publishes a valid draft as version 1 with its layout', async () => {
+    app = appWith([localWorkspace]);
+    const { id } = await createWorkflow({ name: 'Fan-out', graph: fanOutJoin, layout });
 
     const response = await app.inject({ method: 'POST', url: `/workflows/${id}/versions` });
 
     expect(response.statusCode).toBe(201);
     expect(response.json()).toMatchObject({
+      kind: 'published',
       workflowId: id,
       version: 1,
       graph: fanOutJoin,
+      layout,
     });
+    const fetched = (await app.inject({ method: 'GET', url: `/workflows/${id}` })).json();
+    expect(fetched).toMatchObject({ latestVersion: 1, hasUnpublishedChanges: false });
   });
 
   it('rejects publishing an empty draft', async () => {
     app = appWith([localWorkspace]);
-
-    const created = await app.inject({
-      method: 'POST',
-      url: '/workflows',
-      payload: { name: 'Empty' },
-    });
-    const { id } = created.json() as { id: string };
+    const { id } = await createWorkflow({ name: 'Empty' });
 
     const response = await app.inject({ method: 'POST', url: `/workflows/${id}/versions` });
 
@@ -324,38 +445,29 @@ describe('workflows API', () => {
     const response = await app.inject({ method: 'GET', url: `/workflows/${missingId}` });
 
     expect(response.statusCode).toBe(404);
-    expect(response.json()).toMatchObject({
-      message: `Workflow ${missingId} not found`,
-    });
+    expect(response.json()).toMatchObject({ message: `Workflow ${missingId} not found` });
   });
 
-  it('increments the published version', async () => {
+  it('increments the published version and lists published versions', async () => {
     app = appWith([localWorkspace]);
-
-    const created = await app.inject({
-      method: 'POST',
-      url: '/workflows',
-      payload: { name: 'Versioned' },
-    });
-    const { id } = created.json() as { id: string };
-    await app.inject({
-      method: 'PUT',
-      url: `/workflows/${id}/draft`,
-      payload: { graph: fanOutJoin },
-    });
+    const { id } = await createWorkflow({ name: 'Versioned', graph: fanOutJoin });
     await app.inject({ method: 'POST', url: `/workflows/${id}/versions` });
 
     const response = await app.inject({ method: 'POST', url: `/workflows/${id}/versions` });
 
     expect(response.statusCode).toBe(201);
     expect(response.json()).toMatchObject({ version: 2 });
+    const listed = await app.inject({ method: 'GET', url: `/workflows/${id}/versions` });
+    expect((listed.json() as Array<{ version: number }>).map((item) => item.version)).toEqual([
+      1, 2,
+    ]);
   });
 });
 
 describe('runs API', () => {
   const publishedVersionId = '00000000-0000-4000-8000-000000000010';
 
-  function workflowRepoWithPublishedVersion(): WorkflowRepo {
+  function workflowRepoWithPublishedVersion(): FakeWorkflowRepo {
     const workflowId = '00000000-0000-4000-8000-000000000011';
     return fakeWorkflowRepo(
       [
@@ -364,6 +476,8 @@ describe('runs API', () => {
           workspaceId,
           name: 'Published',
           draftGraph: fanOutJoin,
+          draftLayout: { positions: {} },
+          draftRevision: 0,
           latestVersion: 1,
           createdAt: timestamp,
           updatedAt: timestamp,
@@ -374,8 +488,10 @@ describe('runs API', () => {
           id: publishedVersionId,
           workspaceId,
           workflowId,
+          kind: 'published',
           version: 1,
           graph: fanOutJoin,
+          layout: { positions: {} },
           publishedAt: timestamp,
           createdAt: timestamp,
           updatedAt: timestamp,

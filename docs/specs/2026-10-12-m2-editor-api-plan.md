@@ -239,8 +239,8 @@ git commit -m "feat: add workflow layout schema and conflict error"
 **Interfaces:**
 
 - Consumes: Task 1 (`WorkflowLayout`, `emptyLayout`, `PatchLayoutInput`, `NoContent`, `ConflictError`, `keepKnownPositions`).
-- Produces (db): `WorkflowWithState = WorkflowRow & { hasUnpublishedChanges: boolean; nodeCount: number }`; `insertWorkflow(db, ws, { name, draftGraph, draftLayout })`; `findWorkflow`/`listWorkflows` return `WorkflowWithState`; `saveDraft(db, ws, id, { graph, layout, baseRevision }): Promise<WorkflowWithState | undefined>`; `patchDraftLayout(db, ws, id, positions): Promise<boolean>`; `publishDraft(db, ws, id, { graph, layout })`; `WorkflowVersionRow` gains `kind: 'published' | 'test'`, `layout`, nullable `version` and `publishedAt`.
-- Produces (contracts): `WorkflowSummary.nodeCount`; `WorkflowDetail.{draftLayout, draftRevision, hasUnpublishedChanges}`; `SaveDraftInput { graph, layout, baseRevision }`; `PublishedVersionSummary`, `TestSnapshotSummary`, `WorkflowVersionSummary`, `PublishedVersionDetail`, `TestSnapshotDetail`, `WorkflowVersionDetail`; `WorkflowVersionList = PublishedVersionSummary[]`.
+- Produces (db): `WorkflowWithState = WorkflowRow & { hasUnpublishedChanges: boolean }`; `insertWorkflow(db, ws, { name, draftGraph, draftLayout })`; `findWorkflow`/`listWorkflows` return `WorkflowWithState`; `saveDraft(db, ws, id, { graph, layout, baseRevision }): Promise<WorkflowWithState | undefined>`; `patchDraftLayout(db, ws, id, positions): Promise<boolean>`; `publishDraft(db, ws, id, { graph, layout })`; `WorkflowVersionRow` gains `kind: 'published' | 'test'`, `layout`, nullable `version` and `publishedAt`.
+- Produces (contracts): `WorkflowDetail.{draftLayout, draftRevision, hasUnpublishedChanges}`; `SaveDraftInput { graph, layout, baseRevision }`; `PublishedVersionSummary`, `TestSnapshotSummary`, `WorkflowVersionSummary`, `PublishedVersionDetail`, `TestSnapshotDetail`, `WorkflowVersionDetail`; `WorkflowVersionList = PublishedVersionSummary[]`.
 - Produces (api): `PUT /workflows/:id/draft` (200/404/409), `PATCH /workflows/:id/layout` (204/404); `app.test.ts` exports nothing but its `fakeWorkflowRepo` now returns `FakeWorkflowRepo = WorkflowRepo & { workflowRows: WorkflowRow[]; versionRows: WorkflowVersionRow[] }` (Task 3 uses it).
 
 - [ ] **Step 1: Change the schema**
@@ -421,13 +421,12 @@ afterAll(async () => {
 });
 
 describe('workflow drafts', () => {
-  it('creates a workflow at revision 0 with unpublished changes and a node count', async () => {
+  it('creates a workflow at revision 0 with unpublished changes', async () => {
     const { row } = await workflow(withTransform);
     expect(row).toMatchObject({
       draftRevision: 0,
       draftLayout: layout,
       hasUnpublishedChanges: true,
-      nodeCount: 2,
     });
   });
 
@@ -438,7 +437,7 @@ describe('workflow drafts', () => {
       layout,
       baseRevision: 0,
     });
-    expect(saved).toMatchObject({ draftRevision: 1, draftGraph: withTransform, nodeCount: 2 });
+    expect(saved).toMatchObject({ draftRevision: 1, draftGraph: withTransform });
   });
 
   it('ignores a save against a stale revision', async () => {
@@ -493,7 +492,7 @@ describe('workflow drafts', () => {
     await publishDraft(db, workspaceId, row.id, { graph: withTransform, layout });
     expect(await state()).toBe(false);
     const [listed] = await listWorkflows(db, workspaceId);
-    expect(listed).toMatchObject({ hasUnpublishedChanges: false, nodeCount: 2 });
+    expect(listed).toMatchObject({ hasUnpublishedChanges: false });
   });
 
   it('copies the layout into a published version', async () => {
@@ -533,7 +532,6 @@ import {
 
 export type WorkflowWithState = WorkflowRow & {
   hasUnpublishedChanges: boolean;
-  nodeCount: number;
 };
 
 const latestPublishedGraph = sql`(
@@ -548,7 +546,6 @@ const latestPublishedGraph = sql`(
 const withState = {
   ...getTableColumns(workflows),
   hasUnpublishedChanges: sql<boolean>`${workflows.draftGraph} is distinct from ${latestPublishedGraph}`,
-  nodeCount: sql<number>`jsonb_array_length(${workflows.draftGraph} -> 'nodes')::int`,
 };
 
 export async function insertWorkflow(
@@ -739,7 +736,6 @@ export const WorkflowSummary = z.object({
   id: z.uuid(),
   name: z.string(),
   latestVersion: z.number().int().nonnegative(),
-  nodeCount: z.number().int().nonnegative(),
   ...timestamps,
 });
 export type WorkflowSummary = z.infer<typeof WorkflowSummary>;
@@ -842,7 +838,6 @@ function fakeWorkflowRepo(
       .sort((a, b) => (b.version ?? 0) - (a.version ?? 0))[0];
     return {
       ...row,
-      nodeCount: row.draftGraph.nodes.length,
       hasUnpublishedChanges:
         !latest || JSON.stringify(latest.graph) !== JSON.stringify(row.draftGraph),
     };
@@ -961,7 +956,6 @@ describe('workflows API', () => {
     expect(await createWorkflow()).toMatchObject({
       name: 'Leads',
       latestVersion: 0,
-      nodeCount: 0,
       draftGraph: { formatVersion: 1, nodes: [], edges: [] },
       draftLayout: { positions: {} },
       draftRevision: 0,
@@ -979,7 +973,6 @@ describe('workflows API', () => {
     });
 
     expect(created.draftLayout).toEqual(layout);
-    expect(created.nodeCount).toBe(4);
   });
 
   it('saves a draft against the current revision', async () => {
@@ -1233,7 +1226,6 @@ function toWorkflowSummary(row: WorkflowWithState): WorkflowSummary {
     id: row.id,
     name: row.name,
     latestVersion: row.latestVersion,
-    nodeCount: row.nodeCount,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };
@@ -2128,7 +2120,6 @@ const detail: WorkflowDetail = {
   id,
   name: 'Leads',
   latestVersion: 0,
-  nodeCount: 0,
   createdAt: '2026-10-12T00:00:00.000Z',
   updatedAt: '2026-10-12T00:00:00.000Z',
   draftGraph: emptyGraph,
@@ -2447,7 +2438,6 @@ function toSummary(detail: WorkflowDetail): WorkflowSummary {
     id: detail.id,
     name: detail.name,
     latestVersion: detail.latestVersion,
-    nodeCount: detail.nodeCount,
     createdAt: detail.createdAt,
     updatedAt: detail.updatedAt,
   };
@@ -2470,7 +2460,6 @@ export function createInMemoryWorkflowRepository(
     const { draftGraph } = entry.detail;
     return structuredClone({
       ...entry.detail,
-      nodeCount: draftGraph.nodes.length,
       hasUnpublishedChanges:
         entry.publishedGraph === null ||
         JSON.stringify(entry.publishedGraph) !== JSON.stringify(draftGraph),
@@ -2500,7 +2489,6 @@ export function createInMemoryWorkflowRepository(
           id: crypto.randomUUID(),
           name: input.name,
           latestVersion: 0,
-          nodeCount: 0,
           createdAt: timestamp,
           updatedAt: timestamp,
           draftGraph: structuredClone(input.graph ?? emptyGraph),
@@ -3233,7 +3221,7 @@ and the body of `getDefaultRepository` with `defaultRepository ??= createApiWork
 
 `apps/web/src/test/render-app.tsx`: change the type import to `import type { WorkflowRepository } from '../features/workflows/repository/workflow-repository';`.
 
-`apps/web/src/features/workflows/list/workflows-table.tsx`: import `type WorkflowSummary` from `@wira/contracts` instead of `StoredWorkflow`, type the prop as `workflows: WorkflowSummary[]` and render `{workflow.nodeCount}` instead of `{workflow.graph.nodes.length}`.
+`apps/web/src/features/workflows/list/workflows-table.tsx`: import `type WorkflowSummary` from `@wira/contracts` instead of `StoredWorkflow`, type the prop as `workflows: WorkflowSummary[]` and remove the "Nodes" column (header and cell): the list shows name and last updated only.
 
 - [ ] **Step 6: Wire the editor page and header**
 
@@ -3380,7 +3368,7 @@ import type { WorkflowRepository } from '../repository/workflow-repository';
 (the `@wira/contracts` import goes with the package imports at the top)
 
 2. Replace every `createLocalStorageWorkflowRepository(memoryStorage())` with `createInMemoryWorkflowRepository()`.
-3. In "lists workflows with their node count", replace `await repository.create('Lead pipeline');` with `await seedWorkflow(repository, 'Lead pipeline');`.
+3. In "lists workflows with their node count" (rename it to "lists workflows"), replace `await repository.create('Lead pipeline');` with `await seedWorkflow(repository, 'Lead pipeline');` and delete the `getByRole('cell', { name: '1' })` assertion.
 4. In "creates a workflow and opens it", add after the name assertion:
 
 ```typescript

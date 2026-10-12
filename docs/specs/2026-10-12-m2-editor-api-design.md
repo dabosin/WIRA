@@ -56,7 +56,7 @@ export const emptyLayout: WorkflowLayout = { positions: {} };
 
 ```typescript
 CreateWorkflowInput = { name, graph?: WorkflowGraph, layout?: WorkflowLayout }
-WorkflowSummary     = { id, name, latestVersion, nodeCount, createdAt, updatedAt }
+WorkflowSummary     = { id, name, latestVersion, createdAt, updatedAt }
 WorkflowDetail      = WorkflowSummary & {
   draftGraph: WorkflowGraph,
   draftLayout: WorkflowLayout,
@@ -93,7 +93,7 @@ Adding columns with constant defaults does not rewrite the tables; dropping `not
 **Queries (`packages/db/src/queries/workflows.ts`):**
 
 - `insertWorkflow` takes `draftLayout`.
-- `findWorkflow` and `listWorkflows` also return `hasUnpublishedChanges` (a left join on the latest published version, `draft_graph is distinct from graph`; jsonb equality ignores key order) and `nodeCount` (`jsonb_array_length(draft_graph->'nodes')`). They return a row type that extends `WorkflowRow` with those two fields.
+- `findWorkflow` and `listWorkflows` also return `hasUnpublishedChanges` (a left join on the latest published version, `draft_graph is distinct from graph`; jsonb equality ignores key order). They return a row type that extends `WorkflowRow` with that field.
 - `saveDraft(db, workspaceId, workflowId, { graph, layout, baseRevision })`: one `update ... set draft_graph, draft_layout, draft_revision = draft_revision + 1, updated_at = now() where id and workspace_id and draft_revision = baseRevision returning`. Returns the updated row (with the two computed fields), or `undefined` when nothing matched.
 - `patchDraftLayout(db, workspaceId, workflowId, positions)`: one `update` statement that merges `positions` into `draft_layout->'positions'`, keeping only keys that are node ids in `draft_graph->'nodes'`. It does not change `draft_revision` or `updated_at`. Returns whether a row matched.
 - `publishDraft` copies `draft_layout` into the version (`kind = 'published'`).
@@ -199,7 +199,7 @@ Header, left to right: back link, name, then save status, publish badge, **Publi
 - **Run:** `await saver.flush()`, then `repository.startTestRun(id, { triggerPayload: {} })`, then a run toast. The toast renders `RunToast`, which polls `runQuery(id)` with TanStack Query every second until `succeeded` or `failed`, showing "Running…", "Run succeeded" or "Run failed: {error.message}". `InvalidGraphApiError`: the same issue toast as Publish, titled "Can't run". 503: "Couldn't start the run. Is the worker running?". Disabled while starting or in `conflict`.
 - The `Toaster` must render inside `QueryClientProvider` so `RunToast` can use queries; the plan checks where it is mounted.
 
-**List page** reads `WorkflowSummary` (`name`, `nodeCount`, `updatedAt`); the table and the create dialog keep their behaviour.
+**List page** reads `WorkflowSummary` (`name`, `updatedAt`); the table and the create dialog keep their behaviour.
 
 ### 6. Error handling summary
 
@@ -216,13 +216,13 @@ Header, left to right: back link, name, then save status, publish badge, **Publi
 
 - **Contracts:** `WorkflowLayout` parsing; the version union for both kinds; `SaveDraftInput` requires `baseRevision`.
 - **Core:** `ConflictError` has `code: 'conflict'`.
-- **Database integration (`*.int.test.ts`):** the migration applies on a fresh database; `saveDraft` with a stale revision updates nothing and with the current one increments it; `patchDraftLayout` merges, drops unknown ids and leaves revision and `updated_at` alone; `publishDraft` copies the layout; `freezeTestSnapshot` reuses the newest test snapshot when the graph is equal (also after a layout-only change, keeping the old layout) and creates a new one when the graph changed; `listVersions` excludes test snapshots; `hasUnpublishedChanges` is true before publishing, false right after, true after a graph change, false after a layout-only change; `nodeCount`.
+- **Database integration (`*.int.test.ts`):** the migration applies on a fresh database; `saveDraft` with a stale revision updates nothing and with the current one increments it; `patchDraftLayout` merges, drops unknown ids and leaves revision and `updated_at` alone; `publishDraft` copies the layout; `freezeTestSnapshot` reuses the newest test snapshot when the graph is equal (also after a layout-only change, keeping the old layout) and creates a new one when the graph changed; `listVersions` excludes test snapshots; `hasUnpublishedChanges` is true before publishing, false right after, true after a graph change, false after a layout-only change.
 - **API routes** (fake repos and launcher, `app.inject`): draft 200, 409, 404, and positions for unknown node ids dropped; layout 204, 404; test runs 202, 404, 422, 503; versions list shows published only; create with layout.
 - **Draft saver** (most web coverage): a move sends a patch with only the changed positions; a move back to the confirmed position sends nothing; a structural change sends a PUT with the current base revision and the next PUT uses the returned revision; undoing a move patches and undoing an add PUTs; a failed PUT followed by a move sends a PUT; saves during a request collapse into one request with the newest document; 409 stops all requests; `flush` resolves when idle, retries after an error, rejects on conflict; `hasUnsavedChanges`; with a `confirmed` document missing positions, the first move patches the moved node and every fallback position.
 - **API repository** (stubbed `fetch`): status mapping (404 → `null`, 409 → `DraftConflictError`, 422 → `InvalidGraphApiError`, others → `ApiError`); responses parsed with contract schemas.
 - **Editor store:** an accepted command calls `deps.save` once with the new document; a rejected one does not; undo and redo call it.
 - **Editor page:** a workflow with an empty layout opens with every node placed by the fallback layout and sends no request until the first edit.
-- **Components** (in-memory repository): Publish success toast and badge change; Publish issue toast; Run toast ends with "Run succeeded"; "Changed elsewhere" after a conflict disables Publish and Run; list rows show the node count.
+- **Components** (in-memory repository): Publish success toast and badge change; Publish issue toast; Run toast ends with "Run succeeded"; "Changed elsewhere" after a conflict disables Publish and Run; the list shows name and last updated (no node count).
 - **Manual check:** see "Done when", plus: drag nodes and confirm in the network panel that moves send `PATCH /layout` and adds send `PUT /draft`; stop the worker and confirm the 503 toast; create a workflow with `curl` and a graph only (or open one created in M1), confirm it opens laid out, move a node, reload, and confirm every position persisted.
 
 ## Docs

@@ -97,11 +97,18 @@ describe('engine queries', () => {
     const workflow = await insertWorkflow(db, workspaceId, {
       name: 'Concurrent',
       draftGraph: fanOutJoin,
+      draftLayout: { positions: {} },
     });
 
     const published = await Promise.all([
-      publishDraft(db, workspaceId, workflow.id, fanOutJoin),
-      publishDraft(db, workspaceId, workflow.id, fanOutJoin),
+      publishDraft(db, workspaceId, workflow.id, {
+        graph: fanOutJoin,
+        layout: { positions: {} },
+      }),
+      publishDraft(db, workspaceId, workflow.id, {
+        graph: fanOutJoin,
+        layout: { positions: {} },
+      }),
     ]);
 
     expect(published.map((row) => row?.version).sort()).toEqual([1, 2]);
@@ -112,8 +119,12 @@ describe('engine queries', () => {
     const workflow = await insertWorkflow(db, workspaceId, {
       name: 'Events',
       draftGraph: fanOutJoin,
+      draftLayout: { positions: {} },
     });
-    const version = await publishDraft(db, workspaceId, workflow.id, fanOutJoin);
+    const version = await publishDraft(db, workspaceId, workflow.id, {
+      graph: fanOutJoin,
+      layout: { positions: {} },
+    });
     const run = await insertRun(db, workspaceId, {
       workflowVersionId: version!.id,
       triggerPayload: fanOutJoinPayload,
@@ -142,10 +153,18 @@ describe('engine queries', () => {
     const workflow = await insertWorkflow(db, workspaceId, {
       name: 'Validated snapshot',
       draftGraph: fanOutJoin,
+      draftLayout: { positions: {} },
     });
-    await saveDraft(db, workspaceId, workflow.id, emptyGraph);
+    await saveDraft(db, workspaceId, workflow.id, {
+      graph: emptyGraph,
+      layout: { positions: {} },
+      baseRevision: 0,
+    });
 
-    const version = await publishDraft(db, workspaceId, workflow.id, fanOutJoin);
+    const version = await publishDraft(db, workspaceId, workflow.id, {
+      graph: fanOutJoin,
+      layout: { positions: {} },
+    });
 
     expect(version?.graph).toEqual(fanOutJoin);
     const stored = await findWorkflow(db, workspaceId, workflow.id);
@@ -158,11 +177,16 @@ describe('engine queries', () => {
     const workflow = await insertWorkflow(db, firstWorkspaceId, {
       name: 'Scoped',
       draftGraph: fanOutJoin,
+      draftLayout: { positions: {} },
     });
 
     expect(await findWorkflow(db, secondWorkspaceId, workflow.id)).toBeUndefined();
 
-    const updated = await saveDraft(db, firstWorkspaceId, workflow.id, emptyGraph);
+    const updated = await saveDraft(db, firstWorkspaceId, workflow.id, {
+      graph: emptyGraph,
+      layout: { positions: {} },
+      baseRevision: 0,
+    });
     expect(updated?.draftGraph).toEqual(emptyGraph);
 
     const found = await findWorkflow(db, firstWorkspaceId, workflow.id);
