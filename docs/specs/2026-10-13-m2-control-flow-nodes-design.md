@@ -156,7 +156,7 @@ Validation runs at publish and test-run time only. Versions published before thi
 ```typescript
 type RegisteredNode =
   | { definition: NodeDefinition; execution: 'task'; implementation: NodeImplementation }
-  | { definition: NodeDefinition; execution: 'sleep' };
+  | { definition: NodeDefinition; execution: 'sleep'; seconds(parameters: JsonObject): number };
 ```
 
 **Node implementations** (`nodes/types.ts`) return `Promise<NodeResult>`:
@@ -164,7 +164,7 @@ type RegisteredNode =
 - Manual trigger and Transform return `{ output, handle: null }`.
 - Condition (`nodes/condition.ts`): `const result = evaluateCondition(parameters, inputs)`, returns `{ output: { result }, handle: result ? 'true' : 'false' }`.
 - Merge (`nodes/merge.ts`): returns `{ output: {}, handle: null }`.
-- Delay is a `sleep` entry with no implementation function.
+- Delay (`nodes/delay.ts`) is a `sleep` entry: `delaySecondsFor(parameters)` parses `DelayParameters` and returns `delaySeconds(...)`. It has no implementation function; the interpreter does the waiting.
 
 `executeStep` validates `output` against the definition's output schema, stores only `output` in the step row and returns the `NodeResult`. The handle is not stored; skipped rows show which branch was not taken.
 
@@ -182,12 +182,12 @@ executeGraph(input.graph, {
 
 `runDelay` runs inside the interpreter, because a durable task may only spawn children and wait:
 
-1. `ctx.spawnChild(startDelay, { ...scope, node, inputs, triggerPayload }, { key: `node:${node.id}` })` parses the parameters, upserts the running step and returns `{ stepId, seconds }`. Invalid parameters record a failed step and throw `NonRetryableError`.
+1. `ctx.spawnChild(startDelay, { ...scope, node, inputs, triggerPayload }, { key: `node:${node.id}` })` upserts the running step, computes the duration with the registry entry's `seconds(parameters)` and returns `{ stepId, seconds }`. Invalid parameters record a failed step and throw `NonRetryableError`.
 2. `ctx.sleepFor(`${seconds}s`)`.
 3. `ctx.spawnChild(finishDelay, { ...scope, nodeId: node.id, stepId }, { key: `delay-finish:${node.id}` })` marks the step succeeded with output `{}`.
 4. Returns `{ output: {}, handle: null }`.
 
-The interpreter gets `executionTimeout: '170h'` (7 days plus margin; child tasks keep their 5-minute timeouts, so a hung child still fails the run quickly) and an `evictionPolicy`, so a sleeping interpreter releases its durable slot and replays on wake-up. The plan looks up the eviction options in the Hatchet docs for SDK 1.36.0; the replay test uses `{ ttl, allowCapacityEviction: true, priority: 0 }`.
+The interpreter gets `executionTimeout: '170h'` (7 days plus margin; child tasks keep their 5-minute timeouts, so a hung child still fails the run quickly) and keeps the SDK's default eviction policy (`DEFAULT_DURABLE_TASK_EVICTION_POLICY` in SDK 1.36.0: `ttl: '15m'`, `allowCapacityEviction: true`), so an interpreter that waits longer than 15 minutes releases its durable slot and replays on wake-up.
 
 **Replay spike first.** The SDK sends `spawnChild` and `sleepFor` through one ordered durable event log. The existing replay test proves concurrent keyed spawns survive eviction; concurrent sleeps (two Delays on parallel branches) are not proven. The first plan task extends the replay test: a durable parent that, under eviction, runs two concurrent branches, each spawning a keyed child, sleeping (2s and 3s) and spawning another, then a join. It must complete with every child run exactly once. If it fails, stop and return to this design; the fallback is a separate `wira-run-delay` durable task per Delay node, spawned with key `node:<id>`, which runs the same three steps alone.
 
@@ -221,10 +221,11 @@ No migration: `steps.status` is `text`.
 - **Core, `evaluateCondition`:** every operator with a matching value, a non-matching value and `undefined`; `equals` ignores key order and does not coerce `'18'` to `18`; `contains` on strings and arrays; `all` and `any`.
 - **Core, `executeGraph`:** the taken branch runs and the other is skipped through to its end; skipping does not cross into nodes that also have an active edge; Merge runs after one finished and one skipped branch, and is skipped when both are skipped; a failure blocks a downstream Merge; inputs include every succeeded ancestor and exclude skipped ones; `skip` is called once per skipped node; a rejected `skip` fails the node; existing linear and fan-out graphs give the same results as before.
 - **Core, `validateGraph`:** `invalid_handle` for a named handle on a single-output node and a missing handle on a Condition; `too_many_inputs` on Transform but not on Merge; `trigger_incoming` for any `incoming: 'none'` node.
-- **Worker unit:** Condition returns `{ result }` and the matching handle; Merge returns `{}`; Transform and trigger return `handle: null`; `executeStep` returns a `NodeResult` and stores only the output; the step store finishes a step it did not start in the same process.
+- **Worker unit:** Condition returns `{ result }` and the matching handle; Merge returns `{}`; Transform and trigger return `handle: null`; `executeStep` returns a `NodeResult` and stores only the output, and rejects a handle the definition does not declare; the delay start and finish functions.
 - **Integration (`pnpm test:integration`):**
   - The replay spike above.
   - Database: `insertSkippedStep` inserts once and returns `undefined` on the second call.
+  - Step store: a step started by one store instance is finished by another (two processes); `skipStep` twice writes one row and one event.
   - End to end through Hatchet and Postgres: the "done when" workflow with a 2-second Delay. The run succeeds; the Delay step's `finished_at - started_at` is at least 2 seconds; the Transform step is `skipped` with one `step.skipped` event; the Merge step succeeded.
 - **Manual check:** see "Done when".
 
