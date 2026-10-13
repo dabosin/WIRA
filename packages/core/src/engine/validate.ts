@@ -38,9 +38,7 @@ export function validateGraph(
   }
 
   const triggers = graph.nodes.filter((node) => {
-    const definition = definitions.find(
-      (item) => item.type === node.type && item.version === node.typeVersion,
-    );
+    const definition = findDefinition(definitions, node);
     return definition?.kind === 'trigger';
   });
   if (triggers.length !== 1) {
@@ -51,9 +49,7 @@ export function validateGraph(
   }
 
   for (const node of graph.nodes) {
-    const definition = definitions.find(
-      (item) => item.type === node.type && item.version === node.typeVersion,
-    );
+    const definition = findDefinition(definitions, node);
     if (!definition) {
       issues.push({
         code: 'unknown_node',
@@ -75,14 +71,39 @@ export function validateGraph(
   for (const node of graph.nodes) incoming.set(node.id, []);
   for (const edge of graph.edges) incoming.get(edge.target)?.push(edge.source);
 
-  const trigger = triggers[0];
-  if (trigger && incoming.get(trigger.id)?.length) {
-    issues.push({
-      code: 'trigger_incoming',
-      message: 'the trigger has an incoming edge',
-      nodeId: trigger.id,
-    });
+  for (const edge of graph.edges) {
+    const source = nodes.get(edge.source);
+    const definition = source && findDefinition(definitions, source);
+    const handle = edge.sourceHandle ?? null;
+    if (definition && !definition.outgoing.includes(handle)) {
+      issues.push({
+        code: 'invalid_handle',
+        message: `${edge.source} has no output ${handle ?? '(default)'}`,
+        edgeId: edge.id,
+      });
+    }
   }
+
+  for (const node of graph.nodes) {
+    const definition = findDefinition(definitions, node);
+    const count = incoming.get(node.id)?.length ?? 0;
+    if (definition?.incoming === 'none' && count > 0) {
+      issues.push({
+        code: 'trigger_incoming',
+        message: `${node.id} takes no input but has an incoming edge`,
+        nodeId: node.id,
+      });
+    }
+    if (definition?.incoming === 'one' && count > 1) {
+      issues.push({
+        code: 'too_many_inputs',
+        message: `${node.id} accepts one input but has ${count}`,
+        nodeId: node.id,
+      });
+    }
+  }
+
+  const trigger = triggers[0];
 
   const visiting = new Set<string>();
   const visited = new Set<string>();
@@ -111,4 +132,11 @@ export function validateGraph(
   }
 
   return issues;
+}
+
+function findDefinition(
+  definitions: readonly NodeDefinition[],
+  node: WorkflowGraph['nodes'][number],
+): NodeDefinition | undefined {
+  return definitions.find((item) => item.type === node.type && item.version === node.typeVersion);
 }

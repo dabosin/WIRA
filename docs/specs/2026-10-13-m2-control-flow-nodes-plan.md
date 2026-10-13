@@ -13,6 +13,7 @@
 ## Global Constraints
 
 - **Before every commit, stop and ask the user to review the changes.** Commit only after they approve.
+- The shared fan-out fixture joins its two branches through a Merge node (Task 3), because Transform accepts one input. The join Transform reads `/name/...` and `/contact/...` through ancestor inputs, so end-to-end runs of it only work once Tasks 4 and 5 land; the e2e file is expected to fail between Task 3 and Task 8's run.
 - **Task 1 is a gate.** If the replay spike fails, stop and report to the user; do not start Task 2.
 - Schemas come from `packages/contracts`; contracts depend only on Zod.
 - `packages/core` imports no framework code and no `node:*`.
@@ -1071,11 +1072,12 @@ describe('executeGraph', () => {
     expect(result).toMatchObject({ status: 'succeeded', skippedNodes: [] });
     expect(seen.trigger).toEqual({});
     expect(seen.name).toEqual({ trigger: { from: 'trigger' } });
-    expect(seen.join).toEqual({
+    expect(seen.merge).toEqual({
       trigger: { from: 'trigger' },
       name: { from: 'name' },
       contact: { from: 'contact' },
     });
+    expect(seen.join).toEqual({ ...seen.merge, merge: { from: 'merge' } });
   });
 
   it('blocks the descendants of a failed node and still runs the other branch', async () => {
@@ -1158,7 +1160,13 @@ describe('executeGraph', () => {
       lastName: 'Lovelace',
       email: 'ada@example.com',
     });
-    expect(fanOutJoin.nodes.map((item) => item.id)).toEqual(['trigger', 'name', 'contact', 'join']);
+    expect(fanOutJoin.nodes.map((item) => item.id)).toEqual([
+      'trigger',
+      'name',
+      'contact',
+      'merge',
+      'join',
+    ]);
     expect(failingBranch.nodes.find((item) => item.id === 'contact')?.parameters).toEqual({
       fields: { email: '/trigger/phone' },
     });

@@ -30,6 +30,13 @@ const contact: WorkflowNode = {
   parameters: { fields: { email: '/trigger/email' } },
 };
 
+const merge: WorkflowNode = {
+  id: 'merge',
+  type: 'merge',
+  typeVersion: 1,
+  parameters: {},
+};
+
 const join: WorkflowNode = {
   id: 'join',
   type: 'transform',
@@ -39,12 +46,13 @@ const join: WorkflowNode = {
 
 const fanOutJoin: WorkflowGraph = {
   formatVersion: 1,
-  nodes: [trigger, name, contact, join],
+  nodes: [trigger, name, contact, merge, join],
   edges: [
     { id: 'e1', source: 'trigger', target: 'name' },
     { id: 'e2', source: 'trigger', target: 'contact' },
-    { id: 'e3', source: 'name', target: 'join' },
-    { id: 'e4', source: 'contact', target: 'join' },
+    { id: 'e3', source: 'name', target: 'merge' },
+    { id: 'e4', source: 'contact', target: 'merge' },
+    { id: 'e5', source: 'merge', target: 'join' },
   ],
 };
 

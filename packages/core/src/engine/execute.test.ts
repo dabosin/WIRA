@@ -31,6 +31,7 @@ describe('executeGraph', () => {
       expect(started).toContain('name');
       expect(started).toContain('contact');
     });
+    expect(started).not.toContain('merge');
     expect(started).not.toContain('join');
 
     name.release();
@@ -40,7 +41,8 @@ describe('executeGraph', () => {
     expect(result.status).toBe('succeeded');
     expect(seen.trigger).toEqual({});
     expect(seen.name).toEqual({ trigger: { from: 'trigger' } });
-    expect(seen.join).toEqual({ name: { from: 'name' }, contact: { from: 'contact' } });
+    expect(seen.merge).toEqual({ name: { from: 'name' }, contact: { from: 'contact' } });
+    expect(seen.join).toEqual({ merge: { from: 'merge' } });
   });
 
   it('skips the descendants of a failed node and still runs the other branch', async () => {
@@ -54,6 +56,7 @@ describe('executeGraph', () => {
     expect(result.status).toBe('failed');
     if (result.status === 'failed') expect(result.failedNodes).toEqual(['contact']);
     expect(started).toContain('name');
+    expect(started).not.toContain('merge');
     expect(started).not.toContain('join');
   });
 
@@ -63,7 +66,13 @@ describe('executeGraph', () => {
       lastName: 'Lovelace',
       email: 'ada@example.com',
     });
-    expect(fanOutJoin.nodes.map((node) => node.id)).toEqual(['trigger', 'name', 'contact', 'join']);
+    expect(fanOutJoin.nodes.map((node) => node.id)).toEqual([
+      'trigger',
+      'name',
+      'contact',
+      'merge',
+      'join',
+    ]);
     expect(failingBranch.nodes.find((node) => node.id === 'contact')?.parameters).toEqual({
       fields: { email: '/trigger/phone' },
     });

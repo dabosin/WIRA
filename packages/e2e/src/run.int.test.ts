@@ -28,6 +28,12 @@ const fanOutJoin = {
       parameters: { fields: { email: '/trigger/email' } },
     },
     {
+      id: 'merge',
+      type: 'merge',
+      typeVersion: 1,
+      parameters: {},
+    },
+    {
       id: 'join',
       type: 'transform',
       typeVersion: 1,
@@ -37,8 +43,9 @@ const fanOutJoin = {
   edges: [
     { id: 'e1', source: 'trigger', target: 'name' },
     { id: 'e2', source: 'trigger', target: 'contact' },
-    { id: 'e3', source: 'name', target: 'join' },
-    { id: 'e4', source: 'contact', target: 'join' },
+    { id: 'e3', source: 'name', target: 'merge' },
+    { id: 'e4', source: 'contact', target: 'merge' },
+    { id: 'e5', source: 'merge', target: 'join' },
   ],
 };
 
@@ -64,6 +71,12 @@ const failingBranch = {
       parameters: { fields: { email: '/trigger/phone' } },
     },
     {
+      id: 'merge',
+      type: 'merge',
+      typeVersion: 1,
+      parameters: {},
+    },
+    {
       id: 'join',
       type: 'transform',
       typeVersion: 1,
@@ -73,8 +86,9 @@ const failingBranch = {
   edges: [
     { id: 'e1', source: 'trigger', target: 'name' },
     { id: 'e2', source: 'trigger', target: 'contact' },
-    { id: 'e3', source: 'name', target: 'join' },
-    { id: 'e4', source: 'contact', target: 'join' },
+    { id: 'e3', source: 'name', target: 'merge' },
+    { id: 'e4', source: 'contact', target: 'merge' },
+    { id: 'e5', source: 'merge', target: 'join' },
   ],
 };
 
@@ -186,7 +200,7 @@ describe('end-to-end runs', () => {
     const run = await waitForRun(runId);
 
     expect(run.status).toBe('succeeded');
-    expect(run.steps).toHaveLength(4);
+    expect(run.steps).toHaveLength(5);
     expect(run.steps.every((step) => step.status === 'succeeded')).toBe(true);
     expect(run.steps.find((step) => step.nodeId === 'join')?.output).toEqual({
       first: 'Ada',
