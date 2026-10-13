@@ -3,16 +3,25 @@ import type {
   JsonObject,
   NodeResult,
   RunNodeInput,
+  SkipNodeTaskInput,
   StartRunTaskInput,
 } from '@wira/contracts';
 import { PermanentNodeError, RetryableNodeError } from '@wira/core';
 import type { NodeRegistry } from '../nodes/registry';
 
+export interface StepRef {
+  workspaceId: string;
+  runId: string;
+  nodeId: string;
+  stepId: string;
+}
+
 export interface StepStore {
   startRun(input: StartRunTaskInput): Promise<void>;
   startStep(input: RunNodeInput): Promise<{ stepId: string }>;
-  succeedStep(workspaceId: string, stepId: string, output: JsonObject): Promise<void>;
-  failStep(workspaceId: string, stepId: string, message: string): Promise<void>;
+  succeedStep(step: StepRef, output: JsonObject): Promise<void>;
+  failStep(step: StepRef, message: string): Promise<void>;
+  skipStep(input: SkipNodeTaskInput): Promise<void>;
   finishRun(input: FinishRunTaskInput): Promise<void>;
 }
 
@@ -22,6 +31,12 @@ export async function executeStep(
   input: RunNodeInput,
 ): Promise<NodeResult> {
   const { stepId } = await store.startStep(input);
+  const step: StepRef = {
+    workspaceId: input.workspaceId,
+    runId: input.runId,
+    nodeId: input.node.id,
+    stepId,
+  };
   try {
     const registered = registry.get(input.node.type, input.node.typeVersion);
     if (!registered) {
@@ -45,11 +60,11 @@ export async function executeStep(
       );
     }
     const output = registered.definition.output.parse(result.output);
-    await store.succeedStep(input.workspaceId, stepId, output);
+    await store.succeedStep(step, output);
     return { output, handle: result.handle };
   } catch (error) {
     const message = error instanceof Error ? error.message : 'node failed';
-    await store.failStep(input.workspaceId, stepId, message);
+    await store.failStep(step, message);
     if (error instanceof PermanentNodeError || error instanceof RetryableNodeError) throw error;
     throw new PermanentNodeError(message);
   }

@@ -4,7 +4,7 @@ import { inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createDb } from '../client';
 import { runMigrations } from '../migrate';
-import { appendRunEvent, insertRun, listRunEvents } from './runs';
+import { appendRunEvent, insertRun, insertSkippedStep, listRunEvents, listSteps } from './runs';
 import { findWorkflow, insertWorkflow, publishDraft, saveDraft } from './workflows';
 import { ensureWorkspace } from './workspaces';
 import { runEvents, runs, steps, workflowVersions, workflows, workspaces } from '../schema/index';
@@ -199,5 +199,31 @@ describe('engine queries', () => {
 
     const found = await findWorkflow(db, firstWorkspaceId, workflow.id);
     expect(found?.draftGraph).toEqual(emptyGraph);
+  });
+
+  it('inserts a skipped step once', async () => {
+    const workspaceId = await workspace();
+    const workflow = await insertWorkflow(db, workspaceId, {
+      name: 'Skipped',
+      draftGraph: fanOutJoin,
+      draftLayout: { positions: {} },
+    });
+    const version = await publishDraft(db, workspaceId, workflow.id, {
+      graph: fanOutJoin,
+      layout: { positions: {} },
+    });
+    const run = await insertRun(db, workspaceId, {
+      workflowVersionId: version!.id,
+      triggerPayload: fanOutJoinPayload,
+    });
+    const step = { runId: run.id, nodeId: 'contact', nodeType: 'transform', nodeTypeVersion: 1 };
+
+    const first = await insertSkippedStep(db, workspaceId, step);
+    const second = await insertSkippedStep(db, workspaceId, step);
+
+    expect(first).toMatchObject({ status: 'skipped', attempt: 1, input: null, startedAt: null });
+    expect(first?.finishedAt).toBeInstanceOf(Date);
+    expect(second).toBeUndefined();
+    expect(await listSteps(db, workspaceId, run.id)).toHaveLength(1);
   });
 });

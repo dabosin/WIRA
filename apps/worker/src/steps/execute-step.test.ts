@@ -2,7 +2,7 @@ import type { JsonObject, RunNodeInput } from '@wira/contracts';
 import { PermanentNodeError } from '@wira/core';
 import { describe, expect, it } from 'vitest';
 import { workerNodeRegistry, type NodeContext, type NodeRegistry } from '../nodes/registry';
-import { executeStep, type StepStore } from './execute-step';
+import { executeStep, type StepRef, type StepStore } from './execute-step';
 
 const workspaceId = '00000000-0000-4000-8000-000000000001';
 const runId = '00000000-0000-4000-8000-000000000002';
@@ -13,21 +13,36 @@ type StoreCall =
   | { method: 'succeedStep'; workspaceId: string; stepId: string; output: JsonObject }
   | { method: 'failStep'; workspaceId: string; stepId: string; message: string };
 
-function recordingStore(): StepStore & { calls: StoreCall[] } {
+function recordingStore(): StepStore & { calls: StoreCall[]; refs: StepRef[] } {
   const calls: StoreCall[] = [];
+  const refs: StepRef[] = [];
   return {
     calls,
+    refs,
     async startRun() {},
     async startStep(input) {
       calls.push({ method: 'startStep', input });
       return { stepId };
     },
-    async succeedStep(id, finishedStepId, output) {
-      calls.push({ method: 'succeedStep', workspaceId: id, stepId: finishedStepId, output });
+    async succeedStep(step, output) {
+      refs.push(step);
+      calls.push({
+        method: 'succeedStep',
+        workspaceId: step.workspaceId,
+        stepId: step.stepId,
+        output,
+      });
     },
-    async failStep(id, failedStepId, message) {
-      calls.push({ method: 'failStep', workspaceId: id, stepId: failedStepId, message });
+    async failStep(step, message) {
+      refs.push(step);
+      calls.push({
+        method: 'failStep',
+        workspaceId: step.workspaceId,
+        stepId: step.stepId,
+        message,
+      });
     },
+    async skipStep() {},
     async finishRun() {},
   };
 }
@@ -86,6 +101,7 @@ describe('executeStep', () => {
       },
     ]);
     expect(nodes.seenStepId).toBe(stepId);
+    expect(store.refs).toEqual([{ workspaceId, runId, nodeId: 'contact', stepId }]);
   });
 
   it('fails the step when a pointer resolves to nothing', async () => {

@@ -25,6 +25,16 @@ export default defineConfig(
     extends: [reactHooks.configs.flat.recommended],
     languageOptions: { globals: globals.browser },
   },
+  {
+    files: ['**/*.{ts,tsx}'],
+    ignores: ['**/*.test.{ts,tsx}'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        { paths: [{ name: '@wira/db/testing', message: 'Test helpers are for tests only.' }] },
+      ],
+    },
+  },
   boundariesConfig,
   prettier,
 );

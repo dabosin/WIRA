@@ -10,4 +10,6 @@ Drizzle schema, migrations, seed and queries. The only package that talks to Pos
 - Primary keys on business tables use `newId()` (UUIDv7) through `idColumn()` in `src/schema/id.ts`; `workspaces.id` still defaults to v4 in the database.
 - `publishDraft` and `appendRunEvent` are the only queries that increment version and event-sequence counters (`workflows.latest_version`, `runs.last_event_seq`).
 - Version rows are created only by `publishDraft` (locks the workflow row, increments `latest_version`) and `freezeTestSnapshot` (locks the workflow row, reuses the newest test row with an equal graph). `saveDraft` increments `draft_revision` only when `baseRevision` matches; `patchDraftLayout` changes neither the revision nor `updated_at`.
+- `insertSkippedStep` records a node the engine skipped; it is idempotent through the unique `(run_id, node_id)` index and returns `undefined` when the row already exists.
 - Integration tests (`*.int.test.ts`) need `docker compose up -d` and run with `pnpm test:integration`.
+- `@wira/db/testing` (`src/testing.ts`) is for integration tests only; it is deliberately not exported from `src/index.ts`.

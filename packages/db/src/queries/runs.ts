@@ -139,6 +139,28 @@ export async function upsertRunningStep(
   return row!;
 }
 
+export async function insertSkippedStep(
+  db: Database,
+  workspaceId: string,
+  input: { runId: string; nodeId: string; nodeType: string; nodeTypeVersion: number },
+): Promise<StepRow | undefined> {
+  const [row] = await db
+    .insert(steps)
+    .values({
+      workspaceId,
+      runId: input.runId,
+      nodeId: input.nodeId,
+      nodeType: input.nodeType,
+      nodeTypeVersion: input.nodeTypeVersion,
+      status: 'skipped',
+      attempt: 1,
+      finishedAt: new Date(),
+    })
+    .onConflictDoNothing({ target: [steps.runId, steps.nodeId] })
+    .returning();
+  return row;
+}
+
 export async function finishStep(
   db: Database,
   workspaceId: string,
