@@ -1,4 +1,4 @@
-import type { JsonObject } from '@wira/contracts';
+import type { JsonObject, NodeResult } from '@wira/contracts';
 
 export interface NodeContext {
   workspaceId: string;
@@ -11,4 +11,4 @@ export type NodeImplementation = (
   parameters: JsonObject,
   inputs: JsonObject,
   ctx: NodeContext,
-) => Promise<JsonObject>;
+) => Promise<NodeResult>;

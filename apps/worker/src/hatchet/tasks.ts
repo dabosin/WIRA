@@ -58,8 +58,8 @@ export function createWorkerTasks(
         { key: 'start-run' },
       );
       const result = await executeGraph(input.graph, {
-        run: async (node, inputs) => ({
-          output: await ctx.spawnChild(
+        run: (node, inputs) =>
+          ctx.spawnChild(
             runNode,
             {
               workspaceId: input.workspaceId,
@@ -70,8 +70,6 @@ export function createWorkerTasks(
             },
             { key: `node:${node.id}` },
           ),
-          handle: null,
-        }),
         skip: async () => {},
       });
       await ctx.spawnChild(

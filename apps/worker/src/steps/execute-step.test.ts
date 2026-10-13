@@ -40,9 +40,9 @@ function registry(): NodeRegistry & { seenStepId?: string } {
     },
     get(type, version) {
       const registered = workerNodeRegistry.get(type, version);
-      if (!registered) return undefined;
+      if (registered?.execution !== 'task') return registered;
       return {
-        definition: registered.definition,
+        ...registered,
         implementation: async (parameters, inputs, ctx: NodeContext) => {
           seen.stepId = ctx.stepId;
           return registered.implementation(parameters, inputs, ctx);
@@ -73,9 +73,9 @@ describe('executeStep', () => {
     const store = recordingStore();
     const nodes = registry();
 
-    const output = await executeStep(store, nodes, nodeInput());
+    const result = await executeStep(store, nodes, nodeInput());
 
-    expect(output).toEqual({ email: 'ada@example.com' });
+    expect(result).toEqual({ output: { email: 'ada@example.com' }, handle: null });
     expect(store.calls).toEqual([
       { method: 'startStep', input: nodeInput() },
       {
@@ -117,5 +117,57 @@ describe('executeStep', () => {
     await expect(executeStep(store, registry(), input)).rejects.toBeInstanceOf(PermanentNodeError);
     expect(store.calls[0]).toEqual({ method: 'startStep', input });
     expect(store.calls[1]).toMatchObject({ method: 'failStep', workspaceId, stepId });
+  });
+
+  it('returns the handle a condition takes', async () => {
+    const store = recordingStore();
+    const input = nodeInput({
+      node: {
+        id: 'check',
+        type: 'condition',
+        typeVersion: 1,
+        parameters: {
+          combinator: 'all',
+          rules: [{ pointer: '/trigger/email', operator: 'exists' }],
+        },
+      },
+    });
+
+    expect(await executeStep(store, registry(), input)).toEqual({
+      output: { result: true },
+      handle: 'true',
+    });
+    expect(store.calls[1]).toMatchObject({ method: 'succeedStep', output: { result: true } });
+  });
+
+  it('fails the step for a node that runs in the interpreter', async () => {
+    const store = recordingStore();
+    const input = nodeInput({
+      node: {
+        id: 'wait',
+        type: 'delay',
+        typeVersion: 1,
+        parameters: { amount: 1, unit: 'seconds' },
+      },
+    });
+
+    await expect(executeStep(store, registry(), input)).rejects.toBeInstanceOf(PermanentNodeError);
+    expect(store.calls.map((call) => call.method)).toEqual(['startStep', 'failStep']);
+  });
+
+  it('fails the step when an implementation returns a handle its definition lacks', async () => {
+    const store = recordingStore();
+    const broken: NodeRegistry = {
+      get(type, version) {
+        const registered = workerNodeRegistry.get(type, version);
+        if (registered?.execution !== 'task') return registered;
+        return { ...registered, implementation: async () => ({ output: {}, handle: 'maybe' }) };
+      },
+    };
+
+    await expect(executeStep(store, broken, nodeInput())).rejects.toBeInstanceOf(
+      PermanentNodeError,
+    );
+    expect(store.calls.map((call) => call.method)).toEqual(['startStep', 'failStep']);
   });
 });

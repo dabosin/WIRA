@@ -15,5 +15,5 @@ export const transform: NodeImplementation = async (parameters, inputs) => {
     output[key] = value as JsonObject[string];
   }
 
-  return output;
+  return { output, handle: null };
 };
