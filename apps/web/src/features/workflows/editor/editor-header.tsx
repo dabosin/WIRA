@@ -2,6 +2,8 @@ import { ArrowLeft, Plus } from '@phosphor-icons/react';
 import { Link } from '@tanstack/react-router';
 import type { WorkflowDetail } from '@wira/contracts';
 import { Button } from '../../../components/ui/button';
+import { HeaderActions } from './header-actions';
+import { PublishBadge } from './publish-badge';
 import { SaveStatusIndicator } from './save-status';
 import { useEditorStore } from './store/editor-store-context';
 import { usePaletteVisible } from './store/use-palette-visible';
@@ -26,6 +28,8 @@ export function EditorHeader({ workflow }: { workflow: WorkflowDetail }) {
       <h1 className="min-w-0 truncate text-sm font-semibold">{workflow.name}</h1>
       <div className="ml-auto flex items-center gap-3">
         <SaveStatusIndicator />
+        <PublishBadge workflow={workflow} />
+        <HeaderActions workflowId={workflow.id} />
         <Button
           size="sm"
           variant={paletteVisible ? 'secondary' : 'default'}

@@ -49,3 +49,17 @@ export function onDraftSaved(queryClient: QueryClient, detail: WorkflowDetail): 
   if (observed) queryClient.setQueryData(key, detail);
   void queryClient.invalidateQueries({ queryKey: workflowKeys.all, exact: true });
 }
+
+const RUN_POLL_INTERVAL_MS = 1000;
+
+export function runQuery(repository: WorkflowRepository, id: string) {
+  return queryOptions({
+    queryKey: ['runs', id] as const,
+    queryFn: () => repository.getRun(id),
+    refetchInterval: (query) => {
+      if (query.state.status === 'error') return false;
+      const status = query.state.data?.status;
+      return status === 'succeeded' || status === 'failed' ? false : RUN_POLL_INTERVAL_MS;
+    },
+  });
+}
