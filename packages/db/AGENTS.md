@@ -9,4 +9,5 @@ Drizzle schema, migrations, seed and queries. The only package that talks to Pos
 - `workspaces` is the tenant root and has no `workspace_id`. Every other business table has `workspace_id uuid not null references workspaces(id)` with an index.
 - Primary keys on business tables use `newId()` (UUIDv7) through `idColumn()` in `src/schema/id.ts`; `workspaces.id` still defaults to v4 in the database.
 - `publishDraft` and `appendRunEvent` are the only queries that increment version and event-sequence counters (`workflows.latest_version`, `runs.last_event_seq`).
+- Version rows are created only by `publishDraft` (locks the workflow row, increments `latest_version`) and `freezeTestSnapshot` (locks the workflow row, reuses the newest test row with an equal graph). `saveDraft` increments `draft_revision` only when `baseRevision` matches; `patchDraftLayout` changes neither the revision nor `updated_at`.
 - Integration tests (`*.int.test.ts`) need `docker compose up -d` and run with `pnpm test:integration`.

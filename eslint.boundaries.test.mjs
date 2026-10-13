@@ -4,9 +4,12 @@ import { beforeAll, describe, expect, it } from 'vitest';
 /** @type {ESLint} */
 let eslint;
 
-beforeAll(() => {
+// The first lint builds the type-aware program for the whole repo, which can take longer than
+// a test's default 5 s timeout on a busy machine. Pay that cost here, with its own timeout.
+beforeAll(async () => {
   eslint = new ESLint();
-});
+  await eslint.lintText('export {};\n', { filePath: 'packages/core/src/warmup.ts' });
+}, 60_000);
 
 async function boundaryErrors(filePath, importLine) {
   const [result] = await eslint.lintText(`${importLine}\nexport {};\n`, { filePath });
