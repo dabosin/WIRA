@@ -13,6 +13,8 @@ export const transformDefinition: NodeDefinition = {
   version: 1,
   kind: 'action',
   displayName: 'Transform',
+  incoming: 'one',
+  outgoing: [null],
   parameters: TransformParameters,
   output: JsonObject,
 };

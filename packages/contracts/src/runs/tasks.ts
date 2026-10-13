@@ -6,6 +6,9 @@ export const INTERPRETER_TASK = 'wira-interpreter';
 export const START_RUN_TASK = 'wira-start-run';
 export const RUN_NODE_TASK = 'wira-run-node';
 export const FINISH_RUN_TASK = 'wira-finish-run';
+export const START_DELAY_TASK = 'wira-start-delay';
+export const FINISH_DELAY_TASK = 'wira-finish-delay';
+export const SKIP_NODE_TASK = 'wira-skip-node';
 
 const scope = { workspaceId: z.uuid(), runId: z.uuid() };
 
@@ -39,3 +42,25 @@ export const FinishRunTaskInput = z.object({
   error: RunError.nullable(),
 });
 export type FinishRunTaskInput = z.infer<typeof FinishRunTaskInput>;
+
+export const NodeResult = z.object({
+  output: JsonObject,
+  handle: z.string().min(1).nullable(),
+});
+export type NodeResult = z.infer<typeof NodeResult>;
+
+export const StartDelayResult = z.object({
+  stepId: z.uuid(),
+  seconds: z.number().int().positive(),
+});
+export type StartDelayResult = z.infer<typeof StartDelayResult>;
+
+export const FinishDelayTaskInput = z.object({
+  ...scope,
+  nodeId: z.string().min(1),
+  stepId: z.uuid(),
+});
+export type FinishDelayTaskInput = z.infer<typeof FinishDelayTaskInput>;
+
+export const SkipNodeTaskInput = z.object({ ...scope, node: WorkflowNode });
+export type SkipNodeTaskInput = z.infer<typeof SkipNodeTaskInput>;

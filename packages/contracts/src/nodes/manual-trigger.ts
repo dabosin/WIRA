@@ -9,6 +9,8 @@ export const manualTriggerDefinition: NodeDefinition = {
   version: 1,
   kind: 'trigger',
   displayName: 'Manual trigger',
+  incoming: 'none',
+  outgoing: [null],
   parameters: ManualTriggerParameters,
   output: JsonObject,
 };
