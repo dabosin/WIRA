@@ -247,7 +247,7 @@ export const GraphIssue = z.object({
 import { z } from 'zod';
 import { JsonValue } from '../json';
 import type { NodeDefinition } from './definition';
-import { JsonPointer } from './pointer';
+import { JsonPointer } from '../pointer';
 
 const pointer = JsonPointer.meta({ title: 'Field' });
 
@@ -316,7 +316,7 @@ export const DelayParameters = z
 import { z } from 'zod';
 import { JsonObject } from '../json';
 import type { NodeDefinition } from './definition';
-import { JsonPointer } from './pointer';
+import { JsonPointer } from '../pointer';
 
 export const TransformParameters = z
   .object({
