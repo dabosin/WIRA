@@ -2,7 +2,7 @@
 
 - **Date:** 2026-10-14
 - **Milestone:** M2 Frontend graph migration (local, no auth)
-- **Status:** Draft
+- **Status:** Approved
 
 ## Goal
 
