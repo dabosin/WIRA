@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { getNodePresentation, PALETTE_NODE_TYPES } from './catalog';
+import { getNodePresentation, paletteEntries } from './catalog';
 
 describe('getNodePresentation', () => {
-  it('describes the known node types', () => {
-    expect(getNodePresentation('condition').label).toBe('Condition');
+  it('takes label and description from the definition', () => {
+    expect(getNodePresentation('condition')).toMatchObject({
+      label: 'Condition',
+      description: 'Branch on a true or false check',
+    });
     expect(getNodePresentation('manual-trigger').label).toBe('Manual trigger');
-    for (const type of PALETTE_NODE_TYPES) {
-      expect(getNodePresentation(type).description).not.toBe('Unknown node type');
-    }
   });
 
   it.each(['constructor', '__proto__', 'toString', 'does-not-exist'])(
@@ -18,4 +18,24 @@ describe('getNodePresentation', () => {
       expect(presentation.description).toBe('Unknown node type');
     },
   );
+});
+
+describe('paletteEntries', () => {
+  it('groups every non-trigger definition once', () => {
+    expect(
+      paletteEntries().map((group) => [group.name, group.entries.map((entry) => entry.type)]),
+    ).toEqual([
+      ['Flow', ['condition', 'merge', 'delay']],
+      ['Data', ['transform']],
+    ]);
+  });
+
+  it('gives each entry a label and a description', () => {
+    for (const group of paletteEntries()) {
+      for (const entry of group.entries) {
+        expect(entry.label.length).toBeGreaterThan(0);
+        expect(entry.description).not.toBe('Unknown node type');
+      }
+    }
+  });
 });

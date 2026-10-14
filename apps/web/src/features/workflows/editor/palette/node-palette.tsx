@@ -2,11 +2,13 @@ import { X } from '@phosphor-icons/react';
 import type { DragEvent } from 'react';
 import { Button } from '../../../../components/ui/button';
 import { NodeCard } from '../canvas/node-card';
-import { PALETTE_NODE_TYPES, getNodePresentation } from '../catalog';
+import { getNodePresentation, paletteEntries } from '../catalog';
 import { NODE_TYPE_MIME, dragPreviewId } from '../dnd';
 import { NODE_HEIGHT, NODE_WIDTH } from '../model/geometry';
 import { branchLabel } from '../model/outputs';
 import { useEditorStore } from '../store/editor-store-context';
+
+const GROUPS = paletteEntries();
 
 function startDrag(event: DragEvent<HTMLElement>, nodeType: string) {
   event.dataTransfer.setData(NODE_TYPE_MIME, nodeType);
@@ -43,25 +45,24 @@ export function NodePalette() {
           Attaching after {attachingAfter}
         </p>
       ) : null}
-      <section className="flex flex-col gap-2">
-        <h3 className="text-xs font-semibold text-label-tertiary uppercase">Flow</h3>
-        <ul className="flex flex-col gap-1">
-          {PALETTE_NODE_TYPES.map((nodeType) => {
-            const { label, description, icon: Icon } = getNodePresentation(nodeType);
-            return (
-              <li key={nodeType}>
+      {GROUPS.map((group) => (
+        <section key={group.name} className="flex flex-col gap-2">
+          <h3 className="text-xs font-semibold text-label-tertiary uppercase">{group.name}</h3>
+          <ul className="flex flex-col gap-1">
+            {group.entries.map(({ type, label, description, icon: Icon }) => (
+              <li key={type}>
                 {/* Not a <button>: Firefox does not start a drag from a button. */}
                 <div
                   role="button"
                   tabIndex={0}
                   draggable
-                  onClick={() => addFromPalette(nodeType)}
+                  onClick={() => addFromPalette(type)}
                   onKeyDown={(event) => {
                     if (event.key !== 'Enter' && event.key !== ' ') return;
                     event.preventDefault();
-                    addFromPalette(nodeType);
+                    addFromPalette(type);
                   }}
-                  onDragStart={(event) => startDrag(event, nodeType)}
+                  onDragStart={(event) => startDrag(event, type)}
                   className="flex w-full cursor-grab items-center gap-3 rounded-control px-2 py-2 text-left hover:bg-surface-muted focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none active:cursor-grabbing"
                 >
                   <span className="flex size-8 shrink-0 items-center justify-center rounded-control bg-accent-muted text-accent">
@@ -73,14 +74,14 @@ export function NodePalette() {
                   </span>
                 </div>
               </li>
-            );
-          })}
-        </ul>
-      </section>
+            ))}
+          </ul>
+        </section>
+      ))}
       <div aria-hidden="true" className="pointer-events-none fixed top-0 -left-[9999px]">
-        {PALETTE_NODE_TYPES.map((nodeType) => (
-          <div key={nodeType} id={dragPreviewId(nodeType)}>
-            <NodeCard nodeType={nodeType} />
+        {GROUPS.flatMap((group) => group.entries).map((entry) => (
+          <div key={entry.type} id={dragPreviewId(entry.type)}>
+            <NodeCard nodeType={entry.type} />
           </div>
         ))}
       </div>

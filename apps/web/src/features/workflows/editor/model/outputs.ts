@@ -16,7 +16,7 @@ export function openOutputs(document: EditorDocument): AddTarget[] {
     document.graph.edges.map((edge) => `${edge.source}:${edge.sourceHandle ?? ''}`),
   );
   return document.graph.nodes.flatMap((node) =>
-    getNodeSpec(node.type)
+    getNodeSpec(node.type, node.typeVersion)
       .outputs.filter((handle) => !used.has(`${node.id}:${handle ?? ''}`))
       .map((handle) => toAddTarget(node.id, handle)),
   );

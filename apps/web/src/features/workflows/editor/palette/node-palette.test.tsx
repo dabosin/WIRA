@@ -45,6 +45,12 @@ function renderPalette() {
 }
 
 describe('NodePalette', () => {
+  it('lists Transform in the Data group', () => {
+    renderPalette();
+    expect(screen.getByRole('heading', { name: 'Data' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /^Transform/ })).toBeTruthy();
+  });
+
   it('starts a move drag that carries the node type', () => {
     renderPalette();
     const item = screen.getByRole('button', { name: /^Delay/ });

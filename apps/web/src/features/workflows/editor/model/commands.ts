@@ -1,7 +1,8 @@
-import type { WorkflowEdge, WorkflowNode } from '@wira/contracts';
+import type { JsonObject, WorkflowEdge, WorkflowNode } from '@wira/contracts';
+import { fieldsOf, initialParameters } from '@wira/core';
 import { canConnect } from './connection-rules';
 import { snapPosition } from './geometry';
-import { TRIGGER_TYPE, getNodeSpec } from './node-specs';
+import { TRIGGER_TYPE, getNodeSpec, latestDefinition } from './node-specs';
 import { isOpenOutput, openOutputs } from './outputs';
 import { attachedPosition, freePosition } from './placement';
 import type { AddTarget, ConnectionInput, EditorDocument, XYPosition } from './types';
@@ -18,7 +19,9 @@ export type EditorCommand =
   | { type: 'reconnect'; edgeId: string; connection: ConnectionInput }
   | { type: 'deleteEdge'; edgeId: string }
   | { type: 'deleteNode'; nodeId: string }
-  | { type: 'moveNode'; nodeId: string; position: XYPosition; attachTo?: AddTarget };
+  | { type: 'moveNode'; nodeId: string; position: XYPosition; attachTo?: AddTarget }
+  | { type: 'updateParameters'; nodeId: string; parameters: JsonObject; field: string }
+  | { type: 'renameNode'; nodeId: string; name: string };
 
 type CreateId = () => string;
 
@@ -41,6 +44,10 @@ export function applyCommand(
       return deleteNode(document, command.nodeId);
     case 'moveNode':
       return moveNode(document, command, createId);
+    case 'updateParameters':
+      return updateParameters(document, command);
+    case 'renameNode':
+      return renameNode(document, command);
   }
 }
 
@@ -55,11 +62,12 @@ function addNode(
   const open = openOutputs(document);
   const target =
     command.attachTo ?? (command.autoConnect && open.length === 1 ? open[0] : undefined);
+  const definition = latestDefinition(command.nodeType);
   const node: WorkflowNode = {
     id: `${command.nodeType}-${createId()}`,
     type: command.nodeType,
-    typeVersion: 1,
-    parameters: {},
+    typeVersion: definition?.version ?? 1,
+    parameters: definition ? initialParameters(fieldsOf(definition)) : {},
   };
   const position = target
     ? attachedPosition(document, target)
@@ -117,7 +125,7 @@ function reconnect(
 
 function deleteNode(document: EditorDocument, nodeId: string): EditorDocument {
   const node = document.graph.nodes.find((item) => item.id === nodeId);
-  if (!node || !getNodeSpec(node.type).deletable) return document;
+  if (!node || !getNodeSpec(node.type, node.typeVersion).deletable) return document;
   const { [nodeId]: _removed, ...positions } = document.positions;
   return {
     graph: {
@@ -164,6 +172,47 @@ function moveNode(
     : undefined;
   if (current && current.x === position.x && current.y === position.y) return document;
   return { ...document, positions: { ...document.positions, [command.nodeId]: position } };
+}
+
+function replaceNode(
+  document: EditorDocument,
+  nodeId: string,
+  change: (node: WorkflowNode) => WorkflowNode,
+): EditorDocument {
+  return {
+    ...document,
+    graph: {
+      ...document.graph,
+      nodes: document.graph.nodes.map((item) => (item.id === nodeId ? change(item) : item)),
+    },
+  };
+}
+
+function updateParameters(
+  document: EditorDocument,
+  command: Extract<EditorCommand, { type: 'updateParameters' }>,
+): EditorDocument {
+  const node = document.graph.nodes.find((item) => item.id === command.nodeId);
+  // Parameters are built by immutable path updates, so equal content has equal key order.
+  if (!node || JSON.stringify(node.parameters) === JSON.stringify(command.parameters)) {
+    return document;
+  }
+  return replaceNode(document, command.nodeId, (item) => ({
+    ...item,
+    parameters: command.parameters,
+  }));
+}
+
+function renameNode(
+  document: EditorDocument,
+  command: Extract<EditorCommand, { type: 'renameNode' }>,
+): EditorDocument {
+  const node = document.graph.nodes.find((item) => item.id === command.nodeId);
+  const name = command.name.trim();
+  if (!node || (node.name ?? '') === name) return document;
+  return replaceNode(document, command.nodeId, ({ name: _previous, ...rest }) =>
+    name === '' ? rest : { ...rest, name },
+  );
 }
 
 function withEdges(document: EditorDocument, edges: WorkflowEdge[]): EditorDocument {

@@ -23,7 +23,7 @@ describe('applyCommand addNode', () => {
       id: 'delay-id-1',
       type: 'delay',
       typeVersion: 1,
-      parameters: {},
+      parameters: { unit: 'seconds' },
     });
     expect(result.positions['delay-id-1']).toEqual({ x: 324, y: 0 });
     expect(result.graph.edges).toEqual([]);
@@ -280,5 +280,70 @@ describe('applyCommand immutability', () => {
     const result = run(document, command);
     expect(result).not.toBe(document);
     expect(document).toEqual(before);
+  });
+});
+
+describe('applyCommand addNode parameters', () => {
+  it('seeds Condition with its combinator and an empty rule list', () => {
+    const result = run(doc([trigger], [], { trigger: origin }), {
+      type: 'addNode',
+      nodeType: 'condition',
+    });
+    expect(result.graph.nodes.at(-1)?.parameters).toEqual({ combinator: 'all', rules: [] });
+  });
+
+  it('seeds Transform with an empty field map and Merge with nothing', () => {
+    const withTransform = run(doc([trigger]), { type: 'addNode', nodeType: 'transform' });
+    expect(withTransform.graph.nodes.at(-1)?.parameters).toEqual({ fields: {} });
+    const withMerge = run(doc([trigger]), { type: 'addNode', nodeType: 'merge' });
+    expect(withMerge.graph.nodes.at(-1)?.parameters).toEqual({});
+  });
+
+  it('keeps unknown types at version 1 with no parameters', () => {
+    const result = run(doc([trigger]), { type: 'addNode', nodeType: 'mystery' });
+    expect(result.graph.nodes.at(-1)).toMatchObject({ typeVersion: 1, parameters: {} });
+  });
+});
+
+describe('applyCommand updateParameters', () => {
+  const document = doc([trigger, delay], [edge('trigger', 'delay')]);
+
+  it('replaces the parameters of one node', () => {
+    const result = run(document, {
+      type: 'updateParameters',
+      nodeId: 'delay',
+      parameters: { amount: 2, unit: 'seconds' },
+      field: 'amount',
+    });
+    expect(result.graph.nodes.find((item) => item.id === 'delay')?.parameters).toEqual({
+      amount: 2,
+      unit: 'seconds',
+    });
+    expect(result.positions).toBe(document.positions);
+  });
+
+  it('rejects an unknown node and unchanged parameters', () => {
+    expect(
+      run(document, { type: 'updateParameters', nodeId: 'ghost', parameters: {}, field: 'x' }),
+    ).toBe(document);
+    expect(
+      run(document, { type: 'updateParameters', nodeId: 'delay', parameters: {}, field: 'x' }),
+    ).toBe(document);
+  });
+});
+
+describe('applyCommand renameNode', () => {
+  const document = doc([trigger, delay], [edge('trigger', 'delay')]);
+
+  it('trims the name and removes it when empty', () => {
+    const named = run(document, { type: 'renameNode', nodeId: 'delay', name: '  Wait  ' });
+    expect(named.graph.nodes.find((item) => item.id === 'delay')?.name).toBe('Wait');
+    const cleared = run(named, { type: 'renameNode', nodeId: 'delay', name: '   ' });
+    expect(cleared.graph.nodes.find((item) => item.id === 'delay')).not.toHaveProperty('name');
+  });
+
+  it('rejects an unknown node and a repeated name', () => {
+    expect(run(document, { type: 'renameNode', nodeId: 'ghost', name: 'x' })).toBe(document);
+    expect(run(document, { type: 'renameNode', nodeId: 'delay', name: '' })).toBe(document);
   });
 });

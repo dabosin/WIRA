@@ -14,8 +14,8 @@ export function canConnect(
   if (!source || !target || source.id === target.id) return false;
 
   const handle = connection.sourceHandle ?? null;
-  if (!getNodeSpec(source.type).outputs.includes(handle)) return false;
-  const targetSpec = getNodeSpec(target.type);
+  if (!getNodeSpec(source.type, source.typeVersion).outputs.includes(handle)) return false;
+  const targetSpec = getNodeSpec(target.type, target.typeVersion);
   if (targetSpec.inputs === 0) return false;
 
   const edges = document.graph.edges.filter((edge) => edge.id !== ignoreEdgeId);
