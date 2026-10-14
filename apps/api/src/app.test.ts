@@ -463,6 +463,29 @@ describe('workflows API', () => {
     expect(body.issues.some((issue) => issue.code === 'trigger_count')).toBe(true);
   });
 
+  it('reports an unfilled parameter with its path when publishing', async () => {
+    app = appWith([localWorkspace]);
+    const { id } = await createWorkflow({
+      name: 'Delay',
+      graph: {
+        formatVersion: 1,
+        nodes: [
+          { id: 'trigger', type: 'manual-trigger', typeVersion: 1, parameters: {} },
+          { id: 'wait', type: 'delay', typeVersion: 1, parameters: { unit: 'seconds' } },
+        ],
+        edges: [{ id: 'e1', source: 'trigger', target: 'wait' }],
+      },
+    });
+
+    const response = await app.inject({ method: 'POST', url: `/workflows/${id}/versions` });
+
+    expect(response.statusCode).toBe(422);
+    const body = response.json() as { issues: Array<{ code: string; path?: unknown }> };
+    expect(body.issues).toContainEqual(
+      expect.objectContaining({ code: 'missing_parameter', path: ['amount'] }),
+    );
+  });
+
   it('returns 404 for an unknown workflow', async () => {
     app = appWith([localWorkspace]);
     const missingId = '00000000-0000-4000-8000-000000000099';

@@ -231,3 +231,154 @@ describe('validateGraph', () => {
     ).toContain('trigger_incoming');
   });
 });
+
+function issuesFor(over: Partial<WorkflowGraph>) {
+  return validateGraph(graph(over), nodeDefinitions);
+}
+
+function paths(over: Partial<WorkflowGraph>, code: string): string[] {
+  return issuesFor(over)
+    .filter((issue) => issue.code === code)
+    .map((issue) => (issue.path ?? []).join('.'))
+    .sort();
+}
+
+describe('parameter issues', () => {
+  const withDelay = (parameters: Record<string, unknown>): Partial<WorkflowGraph> => ({
+    nodes: [
+      trigger,
+      { ...delay, parameters: parameters as WorkflowGraph['nodes'][number]['parameters'] },
+    ],
+    edges: [{ id: 'e1', source: 'trigger', target: 'wait' }],
+  });
+
+  it('reports a missing key as missing_parameter with its path', () => {
+    expect(issuesFor(withDelay({ unit: 'seconds' }))).toEqual([
+      { code: 'missing_parameter', message: 'Required', nodeId: 'wait', path: ['amount'] },
+    ]);
+  });
+
+  it('reports every missing key, one issue each', () => {
+    expect(paths(withDelay({}), 'missing_parameter')).toEqual(['amount', 'unit']);
+  });
+
+  it('reports a wrong value as invalid_parameters with Zod message and path', () => {
+    const issues = issuesFor(withDelay({ amount: 0, unit: 'seconds' }));
+    expect(issues).toHaveLength(1);
+    expect(issues[0]).toMatchObject({
+      code: 'invalid_parameters',
+      nodeId: 'wait',
+      path: ['amount'],
+    });
+  });
+
+  it('reports the seven day limit with an empty path', () => {
+    const issues = issuesFor(withDelay({ amount: 8, unit: 'days' }));
+    expect(issues).toHaveLength(1);
+    expect(issues[0]).toMatchObject({
+      code: 'invalid_parameters',
+      message: 'A delay can be at most 7 days',
+      path: [],
+    });
+  });
+
+  it('reports an empty rule list as "Add at least one"', () => {
+    const issues = issuesFor({
+      nodes: [trigger, { ...condition, parameters: { combinator: 'all', rules: [] } }],
+      edges: [{ id: 'e1', source: 'trigger', target: 'check' }],
+    });
+    expect(issues).toEqual([
+      { code: 'missing_parameter', message: 'Add at least one', nodeId: 'check', path: ['rules'] },
+    ]);
+  });
+
+  it('reports a missing operator and a missing value inside a rule', () => {
+    const rules = (rule: Record<string, unknown>) =>
+      ({
+        nodes: [
+          trigger,
+          { ...condition, parameters: { combinator: 'all', rules: [rule] } },
+        ] as WorkflowGraph['nodes'],
+        edges: [{ id: 'e1', source: 'trigger', target: 'check' }],
+      }) satisfies Partial<WorkflowGraph>;
+    expect(paths(rules({ pointer: '/trigger/a' }), 'missing_parameter')).toEqual([
+      'rules.0.operator',
+    ]);
+    expect(
+      paths(rules({ pointer: '/trigger/a', operator: 'equals' }), 'missing_parameter'),
+    ).toEqual(['rules.0.value']);
+  });
+});
+
+describe('invalid_pointer', () => {
+  const transformReading = (id: string, pointer: string) => ({
+    id,
+    type: 'transform',
+    typeVersion: 1,
+    parameters: { fields: { a: pointer } },
+  });
+
+  it('accepts the trigger and indirect ancestors', () => {
+    const first = transformReading('first', '/trigger/x');
+    const second = transformReading('second', '/first/a');
+    expect(
+      codes({
+        nodes: [trigger, first, second],
+        edges: [
+          { id: 'e1', source: 'trigger', target: 'first' },
+          { id: 'e2', source: 'first', target: 'second' },
+        ],
+      }),
+    ).toEqual([]);
+  });
+
+  it('rejects a pointer to a node on a sibling branch', () => {
+    const issues = issuesFor({
+      nodes: [trigger, condition, delay, transformReading('bad', '/wait/x')],
+      edges: [
+        { id: 'e1', source: 'trigger', target: 'check' },
+        { id: 'e2', source: 'check', sourceHandle: 'true', target: 'wait' },
+        { id: 'e3', source: 'check', sourceHandle: 'false', target: 'bad' },
+      ],
+    });
+    expect(issues).toEqual([
+      expect.objectContaining({ code: 'invalid_pointer', nodeId: 'bad', path: ['fields', 'a'] }),
+    ]);
+  });
+
+  it('rejects a pointer to a downstream node and to a node that does not exist', () => {
+    expect(
+      codes({
+        nodes: [
+          trigger,
+          transformReading('early', '/late/x'),
+          transformReading('late', '/trigger/x'),
+        ],
+        edges: [
+          { id: 'e1', source: 'trigger', target: 'early' },
+          { id: 'e2', source: 'early', target: 'late' },
+        ],
+      }),
+    ).toEqual(['invalid_pointer']);
+    expect(
+      codes({
+        nodes: [trigger, transformReading('lost', '/ghost/x')],
+        edges: [{ id: 'e1', source: 'trigger', target: 'lost' }],
+      }),
+    ).toEqual(['invalid_pointer']);
+  });
+
+  it('leaves nodes the trigger cannot reach to the unreachable issue', () => {
+    expect(codes({ nodes: [trigger, name, transformReading('orphan', '/ghost/x')] })).toEqual([
+      'unreachable',
+    ]);
+  });
+
+  it('does not report pointers of a node whose parameters are invalid', () => {
+    expect(
+      codes({
+        nodes: [trigger, { ...name, parameters: { fields: { a: '/ghost/x', b: '' } } }],
+      }),
+    ).toEqual(['invalid_parameters']);
+  });
+});

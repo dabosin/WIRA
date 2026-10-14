@@ -6,6 +6,8 @@ import {
   type NodeDefinition,
   type WorkflowGraph,
 } from '@wira/contracts';
+import { collectPointers, fieldsOf } from '../parameters/fields';
+import { getAtPath } from '../parameters/paths';
 
 export function validateGraph(
   graph: WorkflowGraph,
@@ -55,6 +57,7 @@ export function validateGraph(
     });
   }
 
+  const validParameters = new Set<string>();
   for (const node of graph.nodes) {
     const definition = findDefinition(definitions, node);
     if (!definition) {
@@ -65,12 +68,13 @@ export function validateGraph(
       });
       continue;
     }
-    if (!definition.parameters.safeParse(node.parameters).success) {
-      issues.push({
-        code: 'invalid_parameters',
-        message: `invalid parameters for ${node.id}`,
-        nodeId: node.id,
-      });
+    const parsed = definition.parameters.safeParse(node.parameters);
+    if (parsed.success) {
+      validParameters.add(node.id);
+    } else {
+      for (const problem of parsed.error.issues) {
+        issues.push(parameterIssue(node.id, node.parameters, problem));
+      }
     }
   }
 
@@ -164,7 +168,65 @@ export function validateGraph(
     }
   }
 
+  const parents = new Map<string, string[]>();
+  for (const edge of graph.edges) {
+    const list = parents.get(edge.target) ?? [];
+    list.push(edge.source);
+    parents.set(edge.target, list);
+  }
+  const ancestorsOf = (id: string): Set<string> => {
+    const found = new Set<string>();
+    const stack = [...(parents.get(id) ?? [])];
+    while (stack.length > 0) {
+      const next = stack.pop();
+      if (next === undefined || found.has(next)) continue;
+      found.add(next);
+      stack.push(...(parents.get(next) ?? []));
+    }
+    return found;
+  };
+
+  for (const node of graph.nodes) {
+    if (!validParameters.has(node.id)) continue;
+    // `unreachable` already explains a node the trigger cannot reach.
+    if (trigger && !reachable.has(node.id)) continue;
+    const definition = findDefinition(definitions, node);
+    if (!definition) continue;
+    const upstream = ancestorsOf(node.id);
+    for (const { path, pointer } of collectPointers(fieldsOf(definition), node.parameters)) {
+      if (!upstream.has(firstSegment(pointer))) {
+        issues.push({
+          code: 'invalid_pointer',
+          message: `${node.id}: ${pointer} does not point at an upstream node`,
+          nodeId: node.id,
+          path,
+        });
+      }
+    }
+  }
+
   return issues;
+}
+
+function firstSegment(pointer: string): string {
+  const [, first = ''] = pointer.split('/');
+  return first.replaceAll('~1', '/').replaceAll('~0', '~');
+}
+
+function parameterIssue(
+  nodeId: string,
+  parameters: unknown,
+  problem: { code: string; path: PropertyKey[]; message: string },
+): GraphIssue {
+  const path = problem.path.filter((key): key is string | number => typeof key !== 'symbol');
+  const value = getAtPath(parameters, path);
+  if (value === undefined) {
+    return { code: 'missing_parameter', message: 'Required', nodeId, path };
+  }
+  if (problem.code === 'too_small' && Array.isArray(value) && value.length === 0) {
+    return { code: 'missing_parameter', message: 'Add at least one', nodeId, path };
+  }
+  return { code: 'invalid_parameters', message: problem.message, nodeId, path };
 }
 
 function findDefinition(
