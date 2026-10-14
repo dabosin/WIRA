@@ -39,7 +39,7 @@ Spec: `docs/specs/2026-10-14-m2-node-configuration-design.md`. Read it first; th
 | File | Responsibility |
 | --- | --- |
 | `packages/contracts/src/json.ts` | Adds `JsonValue`. |
-| `packages/contracts/src/nodes/pointer.ts` (new) | `JsonPointer` schema with `widget: 'pointer'`. |
+| `packages/contracts/src/pointer.ts` (new) | `JsonPointer` schema with `widget: 'pointer'`. |
 | `packages/contracts/src/nodes/definition.ts` | `description`, `JsonSchema`, `parameterJsonSchema`. |
 | `packages/contracts/src/nodes/{condition,delay,transform,merge,manual-trigger}.ts` | Descriptions and `.meta()` hints. |
 | `packages/contracts/src/workflow/graph.ts` | `GraphIssue.path`. |
@@ -66,7 +66,7 @@ Spec: `docs/specs/2026-10-14-m2-node-configuration-design.md`. Read it first; th
 
 **Files:**
 - Modify: `packages/contracts/src/json.ts`, `src/workflow/graph.ts`, `src/index.ts`
-- Create: `packages/contracts/src/nodes/pointer.ts`, `packages/contracts/src/nodes/pointer.test.ts`, `packages/contracts/src/nodes/definition.test.ts`
+- Create: `packages/contracts/src/pointer.ts`, `packages/contracts/src/pointer.test.ts`, `packages/contracts/src/nodes/definition.test.ts`
 - Modify: `packages/contracts/src/nodes/{definition,condition,delay,transform,merge,manual-trigger}.ts`, `packages/contracts/src/nodes/registry.test.ts`
 
 **Interfaces:**
@@ -74,7 +74,7 @@ Spec: `docs/specs/2026-10-14-m2-node-configuration-design.md`. Read it first; th
 
 - [ ] **Step 1: Write the failing tests**
 
-Create `packages/contracts/src/nodes/pointer.test.ts`:
+Create `packages/contracts/src/pointer.test.ts`:
 
 ```typescript
 import { describe, expect, it } from 'vitest';
@@ -175,7 +175,7 @@ export const JsonObject = z.record(z.string(), z.json());
 export type JsonObject = z.infer<typeof JsonObject>;
 ```
 
-`packages/contracts/src/nodes/pointer.ts`:
+`packages/contracts/src/pointer.ts`:
 
 ```typescript
 import { z } from 'zod';
@@ -226,7 +226,7 @@ export function parameterJsonSchema(definition: NodeDefinition): JsonSchema {
 }
 ```
 
-`packages/contracts/src/index.ts`: add `export * from './nodes/pointer';` after the `./nodes/definition` line.
+`packages/contracts/src/index.ts`: add `export * from './pointer';` after the `./json` line.
 
 `packages/contracts/src/workflow/graph.ts`, in `GraphIssue` add the path:
 

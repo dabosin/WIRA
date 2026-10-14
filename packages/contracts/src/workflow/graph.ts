@@ -31,6 +31,8 @@ export const GraphIssue = z.object({
   message: z.string(),
   nodeId: z.string().optional(),
   edgeId: z.string().optional(),
+  /** Location of a parameter problem inside `node.parameters`. */
+  path: z.array(z.union([z.string(), z.number()])).optional(),
 });
 export type GraphIssue = z.infer<typeof GraphIssue>;
 

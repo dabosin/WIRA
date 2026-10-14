@@ -27,4 +27,10 @@ describe('nodeDefinitions', () => {
       delay: { incoming: 'one', outgoing: [null] },
     });
   });
+
+  it('describes every node for the palette', () => {
+    for (const definition of nodeDefinitions) {
+      expect(definition.description.length).toBeGreaterThan(0);
+    }
+  });
 });

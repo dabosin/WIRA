@@ -4,6 +4,7 @@ export * from './api/health';
 export * from './auth/principal';
 export * from './workspace/workspace';
 export * from './json';
+export * from './pointer';
 export * from './workflow/graph';
 export * from './workflow/layout';
 export * from './nodes/definition';

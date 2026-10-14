@@ -9,6 +9,7 @@ export const mergeDefinition: NodeDefinition = {
   version: 1,
   kind: 'action',
   displayName: 'Merge',
+  description: 'Join several branches into one path',
   incoming: 'many',
   outgoing: [null],
   parameters: MergeParameters,
