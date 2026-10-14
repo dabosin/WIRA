@@ -92,11 +92,11 @@ describe('validateGraph', () => {
   it('accepts edges from two handles of one node to the same target', () => {
     expect(
       codes({
-        nodes: [trigger, condition, name],
+        nodes: [trigger, condition, merge],
         edges: [
           { id: 'e0', source: 'trigger', target: 'check' },
-          { id: 'e1', source: 'check', sourceHandle: 'true', target: 'name' },
-          { id: 'e2', source: 'check', sourceHandle: 'false', target: 'name' },
+          { id: 'e1', source: 'check', sourceHandle: 'true', target: 'merge' },
+          { id: 'e2', source: 'check', sourceHandle: 'false', target: 'merge' },
         ],
       }),
     ).not.toContain('duplicate_edge');
@@ -172,6 +172,52 @@ describe('validateGraph', () => {
         ],
       }),
     ).not.toContain('too_many_inputs');
+  });
+
+  describe('delay_too_long', () => {
+    const days = (id: string, amount: number) => ({
+      id,
+      type: 'delay',
+      typeVersion: 1,
+      parameters: { amount, unit: 'days' },
+    });
+
+    it('rejects chained delays that add up to more than 7 days', () => {
+      expect(
+        codes({
+          nodes: [trigger, days('a', 4), days('b', 4)],
+          edges: [
+            { id: 'e1', source: 'trigger', target: 'a' },
+            { id: 'e2', source: 'a', target: 'b' },
+          ],
+        }),
+      ).toContain('delay_too_long');
+    });
+
+    it('accepts chained delays that add up to exactly 7 days', () => {
+      expect(
+        codes({
+          nodes: [trigger, days('a', 3), days('b', 4)],
+          edges: [
+            { id: 'e1', source: 'trigger', target: 'a' },
+            { id: 'e2', source: 'a', target: 'b' },
+          ],
+        }),
+      ).not.toContain('delay_too_long');
+    });
+
+    it('does not add delays on parallel branches', () => {
+      expect(
+        codes({
+          nodes: [trigger, condition, days('a', 5), days('b', 5)],
+          edges: [
+            { id: 'e1', source: 'trigger', target: 'check' },
+            { id: 'e2', source: 'check', sourceHandle: 'true', target: 'a' },
+            { id: 'e3', source: 'check', sourceHandle: 'false', target: 'b' },
+          ],
+        }),
+      ).not.toContain('delay_too_long');
+    });
   });
 
   it('rejects an incoming edge on the trigger', () => {

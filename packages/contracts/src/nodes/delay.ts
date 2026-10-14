@@ -12,7 +12,7 @@ export function delaySeconds(parameters: { amount: number; unit: DelayUnit }): n
 export const DelayParameters = z
   .object({
     amount: z.number().int().positive(),
-    unit: z.enum(['seconds', 'minutes', 'hours', 'days']),
+    unit: z.enum(Object.keys(DELAY_UNITS) as [DelayUnit, ...DelayUnit[]]),
   })
   .strict()
   .refine((parameters) => delaySeconds(parameters) <= MAX_DELAY_SECONDS, {

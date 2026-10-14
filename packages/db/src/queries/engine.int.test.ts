@@ -1,13 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import type { JsonObject, WorkflowGraph, WorkflowNode } from '@wira/contracts';
-import { inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createDb } from '../client';
 import { runMigrations } from '../migrate';
 import { appendRunEvent, insertRun, insertSkippedStep, listRunEvents, listSteps } from './runs';
 import { findWorkflow, insertWorkflow, publishDraft, saveDraft } from './workflows';
 import { ensureWorkspace } from './workspaces';
-import { runEvents, runs, steps, workflowVersions, workflows, workspaces } from '../schema/index';
+import { deleteWorkspaces } from '../testing';
 
 const trigger: WorkflowNode = {
   id: 'trigger',
@@ -88,14 +87,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  if (createdIds.length > 0) {
-    await db.delete(runEvents).where(inArray(runEvents.workspaceId, createdIds));
-    await db.delete(steps).where(inArray(steps.workspaceId, createdIds));
-    await db.delete(runs).where(inArray(runs.workspaceId, createdIds));
-    await db.delete(workflowVersions).where(inArray(workflowVersions.workspaceId, createdIds));
-    await db.delete(workflows).where(inArray(workflows.workspaceId, createdIds));
-    await db.delete(workspaces).where(inArray(workspaces.id, createdIds));
-  }
+  await deleteWorkspaces(db, createdIds);
   await close();
 });
 

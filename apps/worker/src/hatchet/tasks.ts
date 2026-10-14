@@ -6,6 +6,8 @@ import {
   FinishRunTaskInput,
   INTERPRETER_TASK,
   InterpreterInput,
+  MAX_DELAY_SECONDS,
+  NodeResult,
   RUN_NODE_TASK,
   RunNodeInput,
   SKIP_NODE_TASK,
@@ -14,13 +16,16 @@ import {
   SkipNodeTaskInput,
   StartRunTaskInput,
   type JsonObject,
-  type NodeResult,
+  StartDelayResult,
   type WorkflowNode,
 } from '@wira/contracts';
 import { executeGraph } from '@wira/core';
+import { parseChild } from './parse-child';
 import type { NodeRegistry } from '../nodes/registry';
 import { finishDelayStep, startDelayStep } from '../steps/delay-step';
 import { executeStep, type StepStore } from '../steps/execute-step';
+
+export const INTERPRETER_TIMEOUT = `${Math.ceil(MAX_DELAY_SECONDS / 3_600) + 2}h` as const;
 
 async function nonRetryable<T>(work: () => Promise<T>): Promise<T> {
   try {
@@ -86,8 +91,9 @@ export function createWorkerTasks(
 
   const interpreter = hatchet.durableTask({
     name: INTERPRETER_TASK,
-    // Must cover the longest Delay (7 days); child tasks keep their own 5-minute timeouts.
-    executionTimeout: '170h',
+    // Must cover the longest Delay path (validateGraph caps it at MAX_DELAY_SECONDS) plus
+    // margin; child tasks keep their own 5-minute timeouts.
+    executionTimeout: INTERPRETER_TIMEOUT,
     fn: async (raw, ctx) => {
       const input = InterpreterInput.parse(raw);
       const scope = { workspaceId: input.workspaceId, runId: input.runId };
@@ -101,9 +107,11 @@ export function createWorkerTasks(
       });
 
       const runDelay = async (node: WorkflowNode, inputs: JsonObject): Promise<NodeResult> => {
-        const { stepId, seconds } = await ctx.spawnChild(startDelay, nodeInput(node, inputs), {
-          key: `node:${node.id}`,
-        });
+        const { stepId, seconds } = parseChild(
+          StartDelayResult,
+          await ctx.spawnChild(startDelay, nodeInput(node, inputs), { key: `node:${node.id}` }),
+          node,
+        );
         await ctx.sleepFor(`${seconds}s`);
         await ctx.spawnChild(
           finishDelay,
@@ -117,7 +125,9 @@ export function createWorkerTasks(
         run: (node, inputs) =>
           deps.registry.get(node.type, node.typeVersion)?.execution === 'sleep'
             ? runDelay(node, inputs)
-            : ctx.spawnChild(runNode, nodeInput(node, inputs), { key: `node:${node.id}` }),
+            : ctx
+                .spawnChild(runNode, nodeInput(node, inputs), { key: `node:${node.id}` })
+                .then((result) => parseChild(NodeResult, result, node)),
         skip: async (node) => {
           await ctx.spawnChild(skipNode, { ...scope, node }, { key: `skip:${node.id}` });
         },

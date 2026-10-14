@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DelayParameters, MAX_DELAY_SECONDS, delaySeconds } from './delay';
+import { DelayOutput, DelayParameters, MAX_DELAY_SECONDS, delaySeconds } from './delay';
 
 describe('Delay', () => {
   it('converts each unit to seconds', () => {
@@ -24,5 +24,9 @@ describe('Delay', () => {
     expect(DelayParameters.safeParse({ amount: 1.5, unit: 'seconds' }).success).toBe(false);
     expect(DelayParameters.safeParse({ amount: 1, unit: 'weeks' }).success).toBe(false);
     expect(DelayParameters.safeParse({ amount: 1, unit: 'seconds', x: 1 }).success).toBe(false);
+  });
+
+  it('rejects extra keys in the output', () => {
+    expect(DelayOutput.safeParse({ x: 1 }).success).toBe(false);
   });
 });

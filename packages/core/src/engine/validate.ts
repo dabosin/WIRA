@@ -1,4 +1,11 @@
-import type { GraphIssue, NodeDefinition, WorkflowGraph } from '@wira/contracts';
+import {
+  DelayParameters,
+  MAX_DELAY_SECONDS,
+  delaySeconds,
+  type GraphIssue,
+  type NodeDefinition,
+  type WorkflowGraph,
+} from '@wira/contracts';
 
 export function validateGraph(
   graph: WorkflowGraph,
@@ -125,6 +132,32 @@ export function validateGraph(
   }
 
   if (trigger) walk(trigger.id);
+
+  const hasCycle = issues.some((issue) => issue.code === 'cycle');
+  if (trigger && !hasCycle) {
+    const longest = new Map<string, number>();
+    const longestFrom = (id: string): number => {
+      const known = longest.get(id);
+      if (known !== undefined) return known;
+      const node = nodes.get(id);
+      const parsed = node?.type === 'delay' ? DelayParameters.safeParse(node.parameters) : null;
+      const own = parsed?.success ? delaySeconds(parsed.data) : 0;
+      let rest = 0;
+      for (const edge of graph.edges) {
+        if (edge.source === id && nodes.has(edge.target)) {
+          rest = Math.max(rest, longestFrom(edge.target));
+        }
+      }
+      longest.set(id, own + rest);
+      return own + rest;
+    };
+    if (longestFrom(trigger.id) > MAX_DELAY_SECONDS) {
+      issues.push({
+        code: 'delay_too_long',
+        message: `delays on one path add up to more than ${MAX_DELAY_SECONDS} seconds`,
+      });
+    }
+  }
   for (const node of graph.nodes) {
     if (trigger && !reachable.has(node.id)) {
       issues.push({ code: 'unreachable', message: `${node.id} is not reachable`, nodeId: node.id });
