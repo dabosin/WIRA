@@ -1,4 +1,4 @@
-import { Trash } from '@phosphor-icons/react';
+import { Trash, Warning } from '@phosphor-icons/react';
 import { Handle, Position, type NodeProps } from '@xyflow/react';
 import { Button } from '../../../../components/ui/button';
 import { cn } from '../../../../lib/cn';
@@ -6,13 +6,19 @@ import { getNodePresentation } from '../catalog';
 import { handleFraction } from '../model/geometry';
 import { getNodeSpec } from '../model/node-specs';
 import type { WorkflowFlowNode } from '../store/build-view';
-import { useEditorStore } from '../store/editor-store-context';
+import { useEditorStore, useEditorStoreApi } from '../store/editor-store-context';
 import { NodeCard } from './node-card';
 
 export function WorkflowNode({ id, data, selected }: NodeProps<WorkflowFlowNode>) {
   const requestDelete = useEditorStore((state) => state.requestDelete);
+  const clearPulse = useEditorStore((state) => state.clearPulse);
+  const store = useEditorStoreApi();
+  const pulse = useEditorStore((state) =>
+    state.ui.pulse?.nodeId === id ? state.ui.pulse.nonce : 0,
+  );
   const spec = getNodeSpec(data.nodeType);
   const label = data.name ?? getNodePresentation(data.nodeType).label;
+  const count = data.issueCount ?? 1;
 
   return (
     <div className="group relative">
@@ -35,7 +41,43 @@ export function WorkflowNode({ id, data, selected }: NodeProps<WorkflowFlowNode>
         </div>
       ) : null}
 
-      <NodeCard nodeType={data.nodeType} name={data.name} selected={selected} />
+      <NodeCard
+        nodeType={data.nodeType}
+        name={data.name}
+        selected={selected}
+        issueLevel={data.issueLevel}
+      />
+
+      {pulse > 0 ? (
+        // The key restarts the animation for every new request on the same node.
+        <span
+          key={pulse}
+          aria-hidden="true"
+          className="node-pulse absolute inset-0 rounded-card"
+          onAnimationEnd={(event) => {
+            if (event.animationName !== 'node-pulse') return;
+            // A newer pulse (same or another node) must not be cleared by an older animation.
+            const current = store.getState().ui.pulse;
+            if (current?.nodeId === id && current.nonce === pulse) clearPulse();
+          }}
+        />
+      ) : null}
+
+      {data.issueLevel ? (
+        <span
+          role="img"
+          aria-label={`${count} ${count === 1 ? 'problem' : 'problems'}`}
+          className={cn(
+            'pointer-events-none absolute -top-2 -left-2 flex h-5 min-w-5 items-center justify-center gap-0.5 rounded-full px-1 text-[11px] font-semibold',
+            data.issueLevel === 'error'
+              ? 'bg-danger text-label-inverse'
+              : 'bg-warning text-label-primary',
+          )}
+        >
+          <Warning className="size-3" weight="fill" aria-hidden="true" />
+          {count}
+        </span>
+      ) : null}
 
       {spec.inputs === 1 ? (
         <Handle type="target" position={Position.Left} className="workflow-handle" />

@@ -3,6 +3,7 @@ import { editorIssues } from '../model/issues';
 import { doc, edge, node } from '../model/test-fixtures';
 import {
   EDGE_MARKER,
+  INVALID_EDGE_MARKER_ID,
   buildView,
   movePlaceholders,
   type AddFlowNode,
@@ -172,5 +173,16 @@ describe('buildView issues', () => {
     const view = buildView(document, undefined, editorIssues(document));
     const drawn = view.edges.find((item) => item.type === 'workflow');
     expect(drawn?.type === 'workflow' && drawn.data).toMatchObject({ invalid: true });
+    expect(drawn?.markerEnd).toBe(INVALID_EDGE_MARKER_ID);
+  });
+
+  it('keeps the default arrowhead on an edge without issues', () => {
+    const document = doc(
+      [node('trigger', 'manual-trigger'), node('wait', 'delay')],
+      [edge('trigger', 'wait')],
+    );
+    const view = buildView(document, undefined, editorIssues(document));
+    const drawn = view.edges.find((item) => item.type === 'workflow');
+    expect(drawn?.markerEnd).toEqual(EDGE_MARKER);
   });
 });

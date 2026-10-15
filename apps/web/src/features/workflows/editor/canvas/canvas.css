@@ -29,3 +29,32 @@
 .workflow-canvas .add-node-edge {
   stroke-dasharray: 4 4;
 }
+
+/* The path reads --xy-edge-stroke, so a selected invalid edge keeps --xy-edge-stroke-selected. */
+.workflow-canvas .react-flow__edge-path.edge-invalid {
+  --xy-edge-stroke: var(--danger);
+}
+
+@keyframes node-pulse {
+  from {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 55%, transparent);
+  }
+  to {
+    box-shadow: 0 0 0 16px transparent;
+  }
+}
+
+.workflow-canvas .node-pulse {
+  pointer-events: none;
+  animation: node-pulse 1s ease-out 1;
+}
+
+.workflow-canvas .invalid-edge-marker {
+  position: absolute;
+}
+
+.workflow-canvas .invalid-edge-arrowhead {
+  stroke: var(--danger);
+  stroke-width: 1;
+  fill: var(--danger);
+}

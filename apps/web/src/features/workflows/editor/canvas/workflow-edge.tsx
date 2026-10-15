@@ -44,7 +44,12 @@ export function WorkflowEdge({
   return (
     <>
       <g onMouseEnter={show} onMouseLeave={hide}>
-        <BaseEdge id={id} path={path} markerEnd={markerEnd} />
+        <BaseEdge
+          id={id}
+          path={path}
+          markerEnd={markerEnd}
+          className={data?.invalid ? 'edge-invalid' : undefined}
+        />
       </g>
       <EdgeLabelRenderer>
         {/* The delete button takes the label's place at the midpoint while it is shown. */}

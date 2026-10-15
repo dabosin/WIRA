@@ -52,7 +52,7 @@ export interface EditorUiState {
   pendingDeleteNodeId: string | null;
   focus: FocusRequest | null;
   focusField: FocusFieldRequest | null;
-  /** The node to highlight once; never cleared, only replaced (the nonce restarts the animation). */
+  /** The node to highlight once; cleared when the animation ends (the nonce restarts it). */
   pulse: { nodeId: string; nonce: number } | null;
   problemsOpen: boolean;
 }
@@ -80,6 +80,7 @@ export interface EditorState {
   cancelDelete: () => void;
   confirmDelete: () => void;
   clearFocus: () => void;
+  clearPulse: () => void;
   focusNode: (nodeId: string, options: { select: boolean; field?: FieldPath }) => void;
   clearFocusField: () => void;
   openProblems: () => void;
@@ -277,6 +278,8 @@ export function createEditorStore(initial: EditorSnapshot, deps: EditorDeps): Ed
       },
 
       clearFocus: () => set((state) => ({ ui: { ...state.ui, focus: null } })),
+
+      clearPulse: () => set((state) => ({ ui: { ...state.ui, pulse: null } })),
 
       focusNode: (nodeId, options) => {
         if (!get().document.graph.nodes.some((item) => item.id === nodeId)) return;

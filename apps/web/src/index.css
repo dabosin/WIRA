@@ -18,6 +18,7 @@
   --color-stroke: var(--stroke);
   --color-stroke-strong: var(--stroke-strong);
   --color-danger: var(--danger);
+  --color-warning: var(--warning);
   --color-success: var(--success);
   --color-canvas-background: var(--canvas-background);
 
@@ -42,6 +43,7 @@
   --stroke: #e2e8f0;
   --stroke-strong: #cbd5e1;
   --danger: #ef4444;
+  --warning: #f59e0b;
   --success: #10b981;
 
   --canvas-background: #eceef2;

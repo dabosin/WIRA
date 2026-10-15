@@ -22,6 +22,12 @@ export interface EditorView {
 
 export const EDGE_MARKER: EdgeMarker = { type: MarkerType.ArrowClosed, width: 16, height: 16 };
 
+/**
+ * Id of the red arrowhead for invalid edges. React Flow only renders markers given as objects, so
+ * a string `markerEnd` refers to the `<marker>` that `InvalidEdgeMarker` defines once on the canvas.
+ */
+export const INVALID_EDGE_MARKER_ID = 'wira-edge-arrow-invalid';
+
 const ORIGIN: XYPosition = { x: 0, y: 0 };
 
 export function addPlaceholderId(target: AddTarget): string {
@@ -93,7 +99,7 @@ export function buildView(
         ...(label ? { branchLabel: label } : {}),
         ...(invalidEdges.has(item.id) ? { invalid: true } : {}),
       },
-      markerEnd: EDGE_MARKER,
+      markerEnd: invalidEdges.has(item.id) ? INVALID_EDGE_MARKER_ID : EDGE_MARKER,
       reconnectable: 'target',
       deletable: false,
       selected: previousEdges.get(item.id)?.selected ?? false,

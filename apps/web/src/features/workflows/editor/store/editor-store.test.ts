@@ -391,6 +391,14 @@ describe('focusNode and problems', () => {
     expect(store.getState().ui.focus?.nonce).not.toBe(first);
   });
 
+  it('clears the pulse', () => {
+    const { store } = withDelay();
+    store.getState().focusNode('wait', { select: false });
+    expect(store.getState().ui.pulse?.nodeId).toBe('wait');
+    store.getState().clearPulse();
+    expect(store.getState().ui.pulse).toBeNull();
+  });
+
   it('ignores a node that does not exist and clears the field request', () => {
     const { store } = withDelay();
     store.getState().focusNode('ghost', { select: true, field: ['x'] });

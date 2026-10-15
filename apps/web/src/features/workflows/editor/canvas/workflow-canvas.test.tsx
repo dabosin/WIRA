@@ -14,6 +14,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { mockReactFlow } from '../../../../test/react-flow-mock';
 import { NODE_TYPE_MIME } from '../dnd';
 import { doc, edge, node } from '../model/test-fixtures';
+import { INVALID_EDGE_MARKER_ID } from '../store/build-view';
 import type { EditorStore } from '../store/editor-store';
 import { EditorStoreProvider, useEditorStoreApi } from '../store/editor-store-context';
 import { WorkflowCanvas } from './workflow-canvas';
@@ -77,6 +78,68 @@ describe('WorkflowCanvas', () => {
     expect(screen.getByRole('button', { name: 'Delete Condition' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Delete Manual trigger' })).toBeNull();
     expect(screen.getByRole('button', { name: 'Undo' })).toBeTruthy();
+  });
+
+  it('marks a node that has problems with a count badge', async () => {
+    renderCanvas(
+      doc(
+        [
+          node('trigger', 'manual-trigger'),
+          { ...node('wait', 'delay'), parameters: { unit: 'seconds' } },
+        ],
+        [edge('trigger', 'wait')],
+      ),
+    );
+
+    expect(await screen.findByRole('img', { name: '1 problem' })).toBeTruthy();
+    expect(screen.queryByRole('img', { name: /problems$/ })).toBeNull();
+  });
+
+  it('shows a warning icon and the count inside the badge', async () => {
+    renderCanvas(
+      doc(
+        [
+          node('trigger', 'manual-trigger'),
+          { ...node('wait', 'delay'), parameters: { unit: 'seconds' } },
+        ],
+        [edge('trigger', 'wait')],
+      ),
+    );
+
+    const badge = await screen.findByRole('img', { name: '1 problem' });
+    expect(badge.querySelector('svg[aria-hidden="true"]')).toBeTruthy();
+    expect(badge.textContent).toBe('1');
+  });
+
+  it('defines the invalid-edge arrowhead exactly once', async () => {
+    renderCanvas(twoNodes());
+    await screen.findByText('Condition');
+    expect(document.querySelectorAll(`marker#${INVALID_EDGE_MARKER_ID}`)).toHaveLength(1);
+  });
+
+  it('removes the pulse once its animation ends', async () => {
+    const { getStore } = renderCanvas(twoNodes());
+    await screen.findByText('Condition');
+    act(() => getStore().getState().focusNode('condition', { select: false }));
+    const pulse = await waitFor(() => {
+      const found = document.querySelector<HTMLElement>('.node-pulse');
+      if (!found) throw new Error('no pulse yet');
+      return found;
+    });
+
+    fireEvent.animationEnd(pulse, { animationName: 'something-else' });
+    expect(document.querySelector('.node-pulse')).toBeTruthy();
+
+    fireEvent.animationEnd(pulse, { animationName: 'node-pulse' });
+    await waitFor(() => expect(document.querySelector('.node-pulse')).toBeNull());
+    expect(getStore().getState().ui.pulse).toBeNull();
+  });
+
+  it('shows no badge on a node without problems', async () => {
+    renderCanvas(twoNodes());
+    await screen.findByText('Condition');
+    // The condition has no rules yet (a warning); the trigger has none.
+    expect(screen.getAllByRole('img', { name: /problem/ })).toHaveLength(1);
   });
 
   it('requests deletion when the delete action is clicked', async () => {

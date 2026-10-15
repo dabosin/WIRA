@@ -28,6 +28,7 @@ import { useEditorStore, useEditorStoreApi } from '../store/editor-store-context
 import { AddNodeEdge } from './add-node-edge';
 import { AddNodePlaceholder } from './add-node-placeholder';
 import { CanvasControls } from './canvas-controls';
+import { InvalidEdgeMarker } from './invalid-edge-marker';
 import {
   bringIntoView,
   initialViewport,
@@ -235,6 +236,7 @@ function Canvas() {
     >
       <Background variant={BackgroundVariant.Dots} gap={GRID * 2} size={1} />
       <CanvasControls />
+      <InvalidEdgeMarker />
       <InitialViewport workflowId={workflowId} />
       <FocusNode />
     </ReactFlow>
