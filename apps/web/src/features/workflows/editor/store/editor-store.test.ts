@@ -42,7 +42,7 @@ describe('dispatch', () => {
     expect(state.document.graph.nodes.map((item) => item.id)).toEqual(['trigger', 'delay-id-1']);
     expect(state.past).toHaveLength(1);
     expect(state.view.nodes.some((item) => item.id === 'delay-id-1')).toBe(true);
-    expect(state.ui.focusNodeId).toBe('delay-id-1');
+    expect(state.ui.focus).toMatchObject({ nodeId: 'delay-id-1', mode: 'reveal' });
     expect(save).toHaveBeenCalledTimes(1);
     expect(save).toHaveBeenCalledWith(state.document);
   });
@@ -266,7 +266,7 @@ describe('palette and deletion', () => {
     store.getState().confirmDelete();
     const state = store.getState();
     expect(state.ui.pendingDeleteNodeId).toBeNull();
-    expect(state.ui.focusNodeId).toBeNull();
+    expect(state.ui.focus).toBeNull();
     expect(state.document.graph.nodes.map((item) => item.id)).toEqual(['trigger']);
   });
 
@@ -297,5 +297,106 @@ describe('palette and deletion', () => {
     expect(store.getState().ui.palette.target).toEqual({ sourceId: 'trigger' });
     store.getState().dispatch({ type: 'addNode', nodeType: 'delay', autoConnect: true });
     expect(store.getState().ui.palette).toEqual({ open: true, target: null });
+  });
+});
+
+const withDelay = () =>
+  setup(
+    doc(
+      [
+        node('trigger', 'manual-trigger'),
+        { ...node('wait', 'delay'), parameters: { unit: 'seconds' } },
+      ],
+      [edge('trigger', 'wait')],
+    ),
+  );
+
+describe('issues', () => {
+  it('derives issues on creation and after every change', () => {
+    const { store } = withDelay();
+    expect(store.getState().issues.map((issue) => issue.code)).toEqual(['missing_parameter']);
+    const flagged = store.getState().view.nodes.find((item) => item.id === 'wait');
+    expect(flagged?.type === 'workflow' && flagged.data).toMatchObject({
+      issueLevel: 'warning',
+      issueCount: 1,
+    });
+
+    store.getState().dispatch({
+      type: 'updateParameters',
+      nodeId: 'wait',
+      parameters: { amount: 2, unit: 'seconds' },
+    });
+
+    expect(store.getState().issues).toEqual([]);
+    store.getState().undo();
+    expect(store.getState().issues.map((issue) => issue.code)).toEqual(['missing_parameter']);
+  });
+});
+
+describe('parameter edits and undo', () => {
+  const edit = (amount: number) => ({
+    type: 'updateParameters' as const,
+    nodeId: 'wait',
+    parameters: { amount, unit: 'seconds' },
+  });
+
+  it('records one history entry and one save per applied edit', () => {
+    const { store, save } = withDelay();
+    store.getState().dispatch(edit(1));
+    store.getState().dispatch(edit(12));
+    expect(store.getState().past).toHaveLength(2);
+    expect(save).toHaveBeenCalledTimes(2);
+    store.getState().undo();
+    expect(store.getState().document.graph.nodes[1]?.parameters).toEqual({
+      amount: 1,
+      unit: 'seconds',
+    });
+  });
+
+  it('bumps the history epoch on undo and redo only', () => {
+    const { store } = withDelay();
+    store.getState().dispatch(edit(1));
+    expect(store.getState().historyEpoch).toBe(0);
+    store.getState().undo();
+    store.getState().redo();
+    expect(store.getState().historyEpoch).toBe(2);
+  });
+});
+
+describe('focusNode and problems', () => {
+  it('centres the node, selects it and aims at a field', () => {
+    const { store } = withDelay();
+    store.getState().openProblems();
+    expect(store.getState().ui.problemsOpen).toBe(true);
+
+    store.getState().focusNode('wait', { select: true, field: ['amount'] });
+
+    const { ui } = store.getState();
+    expect(ui.problemsOpen).toBe(false);
+    expect(ui.selectedNodeId).toBe('wait');
+    expect(ui.focus).toMatchObject({ nodeId: 'wait', mode: 'center' });
+    expect(ui.focusField).toEqual({ nodeId: 'wait', path: ['amount'] });
+    expect(ui.pulse?.nodeId).toBe('wait');
+    const selected = store.getState().view.nodes.find((item) => item.id === 'wait');
+    expect(selected?.selected).toBe(true);
+  });
+
+  it('does not select when asked only to focus, and repeats with a new nonce', () => {
+    const { store } = withDelay();
+    store.getState().focusNode('wait', { select: false });
+    const first = store.getState().ui.focus?.nonce;
+    expect(store.getState().ui.selectedNodeId).toBeNull();
+    expect(store.getState().ui.focusField).toBeNull();
+    store.getState().focusNode('wait', { select: false });
+    expect(store.getState().ui.focus?.nonce).not.toBe(first);
+  });
+
+  it('ignores a node that does not exist and clears the field request', () => {
+    const { store } = withDelay();
+    store.getState().focusNode('ghost', { select: true, field: ['x'] });
+    expect(store.getState().ui.focus).toBeNull();
+    store.getState().focusNode('wait', { select: true, field: ['amount'] });
+    store.getState().clearFocusField();
+    expect(store.getState().ui.focusField).toBeNull();
   });
 });

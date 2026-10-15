@@ -1,4 +1,5 @@
 import type { WorkflowGraph } from '@wira/contracts';
+import type { FieldPath } from '@wira/core';
 import {
   applyEdgeChanges,
   applyNodeChanges,
@@ -8,6 +9,7 @@ import {
 import { createStore, type StoreApi } from 'zustand/vanilla';
 import { applyCommand, type EditorCommand } from '../model/commands';
 import { withFallbackPositions } from '../model/fallback-layout';
+import { editorIssues, type EditorIssue } from '../model/issues';
 import { isOpenOutput } from '../model/outputs';
 import type { AddTarget, EditorDocument, XYPosition } from '../model/types';
 import {
@@ -32,11 +34,27 @@ export interface EditorDeps {
   createId?: () => string;
 }
 
+/** Asks the canvas to move: `reveal` pans only when the node is off screen, `center` always centres. */
+export interface FocusRequest {
+  nodeId: string;
+  mode: 'center' | 'reveal';
+  nonce: number;
+}
+
+export interface FocusFieldRequest {
+  nodeId: string;
+  path: FieldPath;
+}
+
 export interface EditorUiState {
   selectedNodeId: string | null;
   palette: { open: boolean; target: AddTarget | null };
   pendingDeleteNodeId: string | null;
-  focusNodeId: string | null;
+  focus: FocusRequest | null;
+  focusField: FocusFieldRequest | null;
+  /** The node to highlight once; never cleared, only replaced (the nonce restarts the animation). */
+  pulse: { nodeId: string; nonce: number } | null;
+  problemsOpen: boolean;
 }
 
 export interface EditorState {
@@ -45,6 +63,9 @@ export interface EditorState {
   past: EditorDocument[];
   future: EditorDocument[];
   view: EditorView;
+  issues: EditorIssue[];
+  /** Incremented by undo and redo; keys local form drafts so they reset. */
+  historyEpoch: number;
   ui: EditorUiState;
   dispatch: (command: EditorCommand) => boolean;
   undo: () => void;
@@ -59,6 +80,10 @@ export interface EditorState {
   cancelDelete: () => void;
   confirmDelete: () => void;
   clearFocus: () => void;
+  focusNode: (nodeId: string, options: { select: boolean; field?: FieldPath }) => void;
+  clearFocusField: () => void;
+  openProblems: () => void;
+  setProblemsOpen: (open: boolean) => void;
 }
 
 export type EditorStore = StoreApi<EditorState>;
@@ -79,21 +104,40 @@ function withSelection(view: EditorView, nodeId: string | null): EditorView {
 export function createEditorStore(initial: EditorSnapshot, deps: EditorDeps): EditorStore {
   const createId = deps.createId ?? (() => crypto.randomUUID());
   const document = withFallbackPositions({ graph: initial.graph, positions: initial.positions });
+  const initialIssues = editorIssues(document);
+  let nonce = 0;
 
   return createStore<EditorState>()((set, get) => {
-    /** Applies a new history state, rebuilds the view, drops UI state that points at removed nodes, and saves. */
-    function commit(next: HistoryState, focusNodeId?: string | null): void {
+    /** Applies a new history state, rebuilds the view and issues, drops UI state that points at removed nodes, and saves. */
+    function commit(next: HistoryState, focusNodeId?: string | null, bumpEpoch = false): void {
+      const issues = editorIssues(next.document);
       set((state) => {
         const nodeIds = new Set(next.document.graph.nodes.map((item) => item.id));
         const keep = (id: string | null) => (id !== null && nodeIds.has(id) ? id : null);
         const { target } = state.ui.palette;
+        const focus: FocusRequest | null =
+          focusNodeId === undefined
+            ? state.ui.focus && nodeIds.has(state.ui.focus.nodeId)
+              ? state.ui.focus
+              : null
+            : focusNodeId !== null && nodeIds.has(focusNodeId)
+              ? { nodeId: focusNodeId, mode: 'reveal', nonce: ++nonce }
+              : null;
         return {
           ...next,
-          view: buildView(next.document, state.view),
+          issues,
+          historyEpoch: state.historyEpoch + (bumpEpoch ? 1 : 0),
+          view: buildView(next.document, state.view, issues),
           ui: {
+            ...state.ui,
             selectedNodeId: keep(state.ui.selectedNodeId),
             pendingDeleteNodeId: keep(state.ui.pendingDeleteNodeId),
-            focusNodeId: keep(focusNodeId === undefined ? state.ui.focusNodeId : focusNodeId),
+            focus,
+            focusField:
+              state.ui.focusField && nodeIds.has(state.ui.focusField.nodeId)
+                ? state.ui.focusField
+                : null,
+            pulse: state.ui.pulse && nodeIds.has(state.ui.pulse.nodeId) ? state.ui.pulse : null,
             palette: {
               open: state.ui.palette.open,
               target: target && isOpenOutput(next.document, target) ? target : null,
@@ -109,12 +153,17 @@ export function createEditorStore(initial: EditorSnapshot, deps: EditorDeps): Ed
       document,
       past: [],
       future: [],
-      view: buildView(document),
+      view: buildView(document, undefined, initialIssues),
+      issues: initialIssues,
+      historyEpoch: 0,
       ui: {
         selectedNodeId: null,
         palette: { open: true, target: null },
         pendingDeleteNodeId: null,
-        focusNodeId: null,
+        focus: null,
+        focusField: null,
+        pulse: null,
+        problemsOpen: false,
       },
 
       dispatch: (command) => {
@@ -122,7 +171,9 @@ export function createEditorStore(initial: EditorSnapshot, deps: EditorDeps): Ed
         const next = applyCommand(state.document, command, createId);
         if (next === state.document) {
           // A drag that snaps back to the same cell still moved the view node.
-          if (command.type === 'moveNode') set({ view: buildView(state.document, state.view) });
+          if (command.type === 'moveNode') {
+            set({ view: buildView(state.document, state.view, state.issues) });
+          }
           return false;
         }
         commit(
@@ -140,14 +191,22 @@ export function createEditorStore(initial: EditorSnapshot, deps: EditorDeps): Ed
         const { past, future, document: current } = get();
         const previous = past.at(-1);
         if (!previous) return;
-        commit({ document: previous, past: past.slice(0, -1), future: [current, ...future] });
+        commit(
+          { document: previous, past: past.slice(0, -1), future: [current, ...future] },
+          undefined,
+          true,
+        );
       },
 
       redo: () => {
         const { past, future, document: current } = get();
         const [next, ...rest] = future;
         if (!next) return;
-        commit({ document: next, past: [...past, current].slice(-HISTORY_LIMIT), future: rest });
+        commit(
+          { document: next, past: [...past, current].slice(-HISTORY_LIMIT), future: rest },
+          undefined,
+          true,
+        );
       },
 
       onNodesChange: (changes) => {
@@ -179,17 +238,19 @@ export function createEditorStore(initial: EditorSnapshot, deps: EditorDeps): Ed
         }));
       },
 
-      selectNode: (nodeId) =>
+      selectNode: (nodeId) => {
         set((state) => ({
           view: withSelection(state.view, nodeId),
           ui: { ...state.ui, selectedNodeId: nodeId },
-        })),
+        }));
+      },
 
-      openPalette: (target = null) =>
+      openPalette: (target = null) => {
         set((state) => ({
           view: withSelection(state.view, null),
           ui: { ...state.ui, selectedNodeId: null, palette: { open: true, target } },
-        })),
+        }));
+      },
 
       closePalette: () =>
         set((state) => ({ ui: { ...state.ui, palette: { open: false, target: null } } })),
@@ -215,7 +276,29 @@ export function createEditorStore(initial: EditorSnapshot, deps: EditorDeps): Ed
         if (nodeId) get().dispatch({ type: 'deleteNode', nodeId });
       },
 
-      clearFocus: () => set((state) => ({ ui: { ...state.ui, focusNodeId: null } })),
+      clearFocus: () => set((state) => ({ ui: { ...state.ui, focus: null } })),
+
+      focusNode: (nodeId, options) => {
+        if (!get().document.graph.nodes.some((item) => item.id === nodeId)) return;
+        nonce += 1;
+        set((state) => ({
+          view: options.select ? withSelection(state.view, nodeId) : state.view,
+          ui: {
+            ...state.ui,
+            selectedNodeId: options.select ? nodeId : state.ui.selectedNodeId,
+            focus: { nodeId, mode: 'center', nonce },
+            focusField: options.select && options.field ? { nodeId, path: options.field } : null,
+            pulse: { nodeId, nonce },
+            problemsOpen: false,
+          },
+        }));
+      },
+
+      clearFocusField: () => set((state) => ({ ui: { ...state.ui, focusField: null } })),
+
+      openProblems: () => set((state) => ({ ui: { ...state.ui, problemsOpen: true } })),
+
+      setProblemsOpen: (open) => set((state) => ({ ui: { ...state.ui, problemsOpen: open } })),
     };
   });
 }

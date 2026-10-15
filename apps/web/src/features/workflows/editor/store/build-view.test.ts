@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { editorIssues } from '../model/issues';
 import { doc, edge, node } from '../model/test-fixtures';
 import {
   EDGE_MARKER,
@@ -141,5 +142,35 @@ describe('movePlaceholders', () => {
       if (dragged.has(original.id)) expect(moved[index]).not.toBe(original);
       else expect(moved[index]).toBe(original);
     });
+  });
+});
+
+describe('buildView issues', () => {
+  it('marks nodes with their worst level and count, and edges with issues', () => {
+    const document = doc(
+      [
+        node('trigger', 'manual-trigger'),
+        { ...node('wait', 'delay'), parameters: { amount: 0, unit: 'seconds' } },
+      ],
+      [edge('trigger', 'wait')],
+    );
+    const view = buildView(document, undefined, editorIssues(document));
+    const wait = view.nodes.find((item) => item.id === 'wait');
+    expect(wait?.type === 'workflow' && wait.data).toMatchObject({
+      issueLevel: 'error',
+      issueCount: 1,
+    });
+    const trigger = view.nodes.find((item) => item.id === 'trigger');
+    expect(trigger?.type === 'workflow' && trigger.data).not.toHaveProperty('issueLevel');
+  });
+
+  it('draws an edge with an issue as invalid', () => {
+    const document = doc(
+      [node('trigger', 'manual-trigger'), node('wait', 'delay')],
+      [edge('trigger', 'wait', 'true')],
+    );
+    const view = buildView(document, undefined, editorIssues(document));
+    const drawn = view.edges.find((item) => item.type === 'workflow');
+    expect(drawn?.type === 'workflow' && drawn.data).toMatchObject({ invalid: true });
   });
 });

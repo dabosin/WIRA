@@ -313,7 +313,6 @@ describe('applyCommand updateParameters', () => {
       type: 'updateParameters',
       nodeId: 'delay',
       parameters: { amount: 2, unit: 'seconds' },
-      field: 'amount',
     });
     expect(result.graph.nodes.find((item) => item.id === 'delay')?.parameters).toEqual({
       amount: 2,
@@ -323,12 +322,12 @@ describe('applyCommand updateParameters', () => {
   });
 
   it('rejects an unknown node and unchanged parameters', () => {
-    expect(
-      run(document, { type: 'updateParameters', nodeId: 'ghost', parameters: {}, field: 'x' }),
-    ).toBe(document);
-    expect(
-      run(document, { type: 'updateParameters', nodeId: 'delay', parameters: {}, field: 'x' }),
-    ).toBe(document);
+    expect(run(document, { type: 'updateParameters', nodeId: 'ghost', parameters: {} })).toBe(
+      document,
+    );
+    expect(run(document, { type: 'updateParameters', nodeId: 'delay', parameters: {} })).toBe(
+      document,
+    );
   });
 });
 

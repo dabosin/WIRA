@@ -1,13 +1,17 @@
 import { MarkerType, type Edge, type EdgeMarker, type Node } from '@xyflow/react';
 import { ADD_BUTTON_SIZE, NODE_HEIGHT, NODE_WIDTH } from '../model/geometry';
+import type { EditorIssue, IssueSeverity } from '../model/issues';
 import { branchLabel, openOutputs } from '../model/outputs';
 import { placeholderCenter } from '../model/placement';
 import type { AddTarget, EditorDocument, XYPosition } from '../model/types';
 
-export type WorkflowFlowNode = Node<{ nodeType: string; name?: string }, 'workflow'>;
+export type WorkflowFlowNode = Node<
+  { nodeType: string; name?: string; issueLevel?: IssueSeverity; issueCount?: number },
+  'workflow'
+>;
 export type AddFlowNode = Node<{ target: AddTarget }, 'addNode'>;
 export type EditorFlowNode = WorkflowFlowNode | AddFlowNode;
-export type WorkflowFlowEdge = Edge<{ branchLabel?: string }, 'workflow'>;
+export type WorkflowFlowEdge = Edge<{ branchLabel?: string; invalid?: boolean }, 'workflow'>;
 export type AddFlowEdge = Edge<{ target: AddTarget; branchLabel?: string }, 'addEdge'>;
 export type EditorFlowEdge = WorkflowFlowEdge | AddFlowEdge;
 
@@ -29,7 +33,15 @@ function placeholderPosition(source: XYPosition, handle?: string): XYPosition {
   return { x: center.x - ADD_BUTTON_SIZE / 2, y: center.y - ADD_BUTTON_SIZE / 2 };
 }
 
-export function buildView(document: EditorDocument, previous?: EditorView): EditorView {
+function issueData(entry: { level: IssueSeverity; count: number } | undefined) {
+  return entry ? { issueLevel: entry.level, issueCount: entry.count } : {};
+}
+
+export function buildView(
+  document: EditorDocument,
+  previous?: EditorView,
+  issues: readonly EditorIssue[] = [],
+): EditorView {
   const previousNodes = new Map(
     (previous?.nodes ?? []).map((item): [string, EditorFlowNode] => [item.id, item]),
   );
@@ -37,13 +49,29 @@ export function buildView(document: EditorDocument, previous?: EditorView): Edit
     (previous?.edges ?? []).map((item): [string, EditorFlowEdge] => [item.id, item]),
   );
 
+  const byNode = new Map<string, { level: IssueSeverity; count: number }>();
+  const invalidEdges = new Set<string>();
+  for (const issue of issues) {
+    if (issue.edgeId) invalidEdges.add(issue.edgeId);
+    if (!issue.nodeId) continue;
+    const entry = byNode.get(issue.nodeId);
+    byNode.set(issue.nodeId, {
+      level: issue.severity === 'error' || entry?.level === 'error' ? 'error' : 'warning',
+      count: (entry?.count ?? 0) + 1,
+    });
+  }
+
   const workflowNodes = document.graph.nodes.map((item): WorkflowFlowNode => {
     const kept = previousNodes.get(item.id);
     return {
       id: item.id,
       type: 'workflow',
       position: document.positions[item.id] ?? ORIGIN,
-      data: { nodeType: item.type, ...(item.name ? { name: item.name } : {}) },
+      data: {
+        nodeType: item.type,
+        ...(item.name ? { name: item.name } : {}),
+        ...issueData(byNode.get(item.id)),
+      },
       width: NODE_WIDTH,
       height: NODE_HEIGHT,
       deletable: false,
@@ -61,7 +89,10 @@ export function buildView(document: EditorDocument, previous?: EditorView): Edit
       sourceHandle: item.sourceHandle ?? null,
       target: item.target,
       targetHandle: item.targetHandle ?? null,
-      data: label ? { branchLabel: label } : {},
+      data: {
+        ...(label ? { branchLabel: label } : {}),
+        ...(invalidEdges.has(item.id) ? { invalid: true } : {}),
+      },
       markerEnd: EDGE_MARKER,
       reconnectable: 'target',
       deletable: false,

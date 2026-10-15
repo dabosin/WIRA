@@ -20,7 +20,7 @@ export type EditorCommand =
   | { type: 'deleteEdge'; edgeId: string }
   | { type: 'deleteNode'; nodeId: string }
   | { type: 'moveNode'; nodeId: string; position: XYPosition; attachTo?: AddTarget }
-  | { type: 'updateParameters'; nodeId: string; parameters: JsonObject; field: string }
+  | { type: 'updateParameters'; nodeId: string; parameters: JsonObject }
   | { type: 'renameNode'; nodeId: string; name: string };
 
 type CreateId = () => string;
