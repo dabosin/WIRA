@@ -38,7 +38,8 @@ function isEmpty(value: unknown): boolean {
   return false;
 }
 
-function jsonEqual(a: unknown, b: unknown): boolean {
+/** Deep equality for JSON values; object key order does not matter. */
+export function jsonEqual(a: unknown, b: unknown): boolean {
   if (a === b) return true;
   if (Array.isArray(a) || Array.isArray(b)) {
     return (
