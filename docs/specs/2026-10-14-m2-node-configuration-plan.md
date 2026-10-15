@@ -29,10 +29,18 @@ Spec: `docs/specs/2026-10-14-m2-node-configuration-design.md`. Read it first; th
 1. **Selects are native `<select>` elements** styled with tokens (`components/ui/select.tsx`), not Radix Select. Radix Select cannot be exercised in happy-dom, every select here has at most seven options, and there is no `checkbox`, `label` or `textarea` primitive beyond a plain styled textarea.
 2. **The field model drops numeric constraints** (`minLength`, `minimum`, ...). Zod validates them; the renderer never reads them. `minItems` is kept.
 3. **`invalid_pointer` is not reported for nodes the trigger cannot reach.** `unreachable` already explains them, and it avoids a second red error on a node the user has not connected yet.
-4. **Local drafts reset on undo and redo.** The store has `historyEpoch`, incremented by `undo` and `redo`; the details panel keys the name field and the parameter form by it, so local text drafts never need to sync from outside.
+4. **Local drafts reset on undo and redo.** The store has `historyEpoch`, incremented by `undo` and `redo`; the details panel keys the name field and the parameter form by it, so the local draft never needs to sync from outside.
 5. **`ui.pulse`** (`{ nodeId, nonce }`) drives the one-off highlight. `ui.focus` is cleared after the canvas has moved, so it cannot drive the pulse.
 6. **Map rows are held in local state** until a key is valid and unique; a row's value is written to the document when the value widget changes. Rows without a value are not stored.
 7. **A failed publish or run opens the problems list** (no extra toast action).
+
+## Revision 2026-10-15: explicit Apply instead of per-keystroke commits
+
+**This revision overrides the task text below wherever they disagree.** Node forms do not dispatch while the user types; they edit a local draft and **Apply** commits it (spec section 5). The autosaver gets a debounce (spec section 8, Task 9b).
+
+- **Tasks 4 and 6 as executed differ from the snippets in this file:** `updateParameters` has no `field` property, and the store has no undo grouping (`groupKey`, `lastGroup`, merged history entries, the `'undo grouping'` tests). Every accepted command is one history entry. `historyEpoch` stays: it resets the draft after undo and redo. Do not re-add either.
+- **Task 9 is rewritten by the "Revision" block at its top.** Its code and tests below still dispatch on every change. Keep their field rendering, pointer, union, map and focus logic; change where values go (draft, not store).
+- **New Task 9b** (autosaver debounce) runs after Task 9 and before Task 10.
 
 ## File structure
 
@@ -3385,6 +3393,15 @@ git commit -m "feat(web): add form codecs and select and textarea primitives"
 
 ## Task 9: Parameter forms and the details panel
 
+**Revision 2026-10-15 (read first; it overrides the code and tests below).** Apply instead of per-change commits, per spec section 5 ("Save model"):
+
+- `ParameterContext` carries `change(path, value)` that writes to a **draft** (`setAtPath` on the draft, never `store.dispatch`), the draft-derived `issues`, and `setBlocking(key: string, blocking: boolean)`. Widgets that keep unwritable local text (number parse failure, unsupported-JSON parse failure, duplicate map key) call `setBlocking(pathKey(path), true)` while they hold it and `false` otherwise (also on unmount).
+- The panel owns the draft: `useState` initialised from `node.name` and `node.parameters`, inside a component keyed by `${node.id}:${historyEpoch}`, so node switches, closing and undo/redo discard it. `ParameterForm` receives `draft` and `onChange` props instead of reading and dispatching through the store.
+- The panel renders a `<form onSubmit>` with a footer: **Apply** (`type="submit"`, disabled when the draft deep-equals the applied name and parameters, or any widget is blocking) and **Revert** (`type="button"`, resets the draft and clears blocking state by remounting through a local key). A small "Unapplied changes" note (`role="status"`) shows while dirty. Unknown node types render no footer.
+- Apply dispatches `renameNode` when the trimmed name changed, then `updateParameters { nodeId, parameters }` when the parameters changed. Neither command has a `field` property.
+- Field errors inside the form come from `editorIssues` run on `applyCommand(document, { type: 'updateParameters', nodeId, parameters: draft })` (memoized on `[document, draft]`); the panel's node-level problem list uses the store's applied `issues`. Pointer ancestors come from the applied document.
+- Tests: replace "dispatches on change" assertions with: typing changes nothing in `getStore().getState().document` until Apply; Apply writes once and an undo reverts the whole Apply; Enter submits; Revert restores; a blocking widget disables Apply and clears when fixed; selecting another node discards the draft; `ui.focusField` still focuses the field. Keep every existing rendering, pointer, union, map and focus test, adding an Apply click where the old test relied on the store changing.
+
 **Files:**
 
 - Create: `apps/web/src/features/workflows/editor/details/parameters/parameter-context.ts`
@@ -3395,7 +3412,7 @@ git commit -m "feat(web): add form codecs and select and textarea primitives"
 **Interfaces:**
 
 - Consumes: `fieldsOf`, the `ParameterField` model types, `setAtPath`, `initialValue`, `humanize`, `itemLabel`, `singular`, `samePath`, `pathKey`, `isRecord` (`@wira/core`); `ancestorsOf`; `fieldMessage`, `isParameterIssue`; the store's `dispatch`, `issues`, `historyEpoch`, `ui.focusField`, `clearFocusField`.
-- Produces: `<ParameterForm node field />`, which renders `field` (the definition's object field) and dispatches `updateParameters` with `field: pathKey(path)`; widgets carry `data-field-path={pathKey(path)}`; the panel focuses the element for `ui.focusField` (falling back to the nearest ancestor path).
+- Produces: `<ParameterForm node field draft onChange />` (see the revision above), which renders `field` (the definition's object field) against the draft and never dispatches; widgets carry `data-field-path={pathKey(path)}`; the panel focuses the element for `ui.focusField` (falling back to the nearest ancestor path).
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -4598,6 +4615,96 @@ git commit -m "feat(web): generate parameter forms in the node details panel"
 
 ---
 
+## Task 9b: Debounced draft autosave
+
+**Files:**
+
+- Modify: `apps/web/src/features/workflows/repository/draft-autosaver.ts`, `draft-autosaver.test.ts`
+
+**Interfaces:**
+
+- Consumes: nothing new.
+- Produces: `DraftAutosaverOptions` gains `debounceMs?: number` (default `1000`) and `maxWaitMs?: number` (default `5000`). The `DraftAutosaver` interface is unchanged. `save` no longer sends at once; `flush` does.
+
+- [ ] **Step 1: Write the failing tests**
+
+Add to `draft-autosaver.test.ts` (fake timers; `setup` accepts an options override, for example `setup(base, { debounceMs: 1000, maxWaitMs: 5000 })`, and passes it to `createDraftAutosaver`):
+
+- `save` twice within the debounce window sends one `saveDraft` request after the window, with the newest document.
+- A `save` every 400 ms for 6 s sends a request at 5 s (`maxWaitMs`), not only at the end.
+- `flush()` cancels the timer, sends at once and resolves after the server confirms; `hasUnsavedChanges()` is true between `save` and the confirmation, and `getStatus()` is `'saving'` during the wait.
+- A `save` while a request is in flight does not send until that request finishes **and** the debounce has elapsed again.
+- `save` of a document equal to the confirmed one while a timer is armed sends nothing and settles as `'saved'`.
+- After a failed request, a later `save` arms the timer again and succeeds.
+
+Run: `pnpm vitest run --project unit apps/web/src/features/workflows/repository/draft-autosaver`
+Expected: FAIL on the new tests.
+
+- [ ] **Step 2: Implement**
+
+In `createDraftAutosaver`, next to the other state:
+
+```typescript
+const { debounceMs = 1000, maxWaitMs = 5000 } = options;
+let timer: ReturnType<typeof setTimeout> | null = null;
+let firstUnsavedAt: number | null = null;
+
+function disarm(): void {
+  if (timer !== null) {
+    clearTimeout(timer);
+    timer = null;
+  }
+}
+
+/** Waits for the debounce, then sends. Called after every `save` and after every finished request. */
+function schedule(): void {
+  if (status === 'conflict') return;
+  if (pending === null || isNoop(pending) || inFlight) {
+    // Nothing to wait for. A request in flight calls `schedule` again when it finishes.
+    if (!inFlight) {
+      disarm();
+      pump();
+    } else if (pending !== null) {
+      setStatus('saving');
+    }
+    return;
+  }
+  setStatus('saving');
+  const now = Date.now();
+  firstUnsavedAt ??= now;
+  disarm();
+  const wait = Math.min(debounceMs, Math.max(0, firstUnsavedAt + maxWaitMs - now));
+  timer = setTimeout(() => {
+    timer = null;
+    pump();
+  }, wait);
+}
+```
+
+Then:
+
+- `pump`: after taking `pending` to send, call `disarm()` and set `firstUnsavedAt = null`.
+- The success handler of `send(...)` calls `schedule()` instead of `pump()` (a document that arrived during the request waits for the debounce).
+- `save(document)`: `pending = document; schedule();`
+- `flush()`: after the existing early returns and creating the waiter, call `disarm()` before `if (!inFlight) pump();`.
+- `hasUnsavedChanges` stays `inFlight || pending !== null`.
+
+Update existing tests that relied on `save` sending at once: call `await saver.flush()` (already the usual pattern) or advance the fake timers.
+
+- [ ] **Step 3: Run to verify success**
+
+Run: `pnpm vitest run --project unit apps/web/src/features/workflows && pnpm --filter @wira/web typecheck && pnpm --filter @wira/web lint`
+Expected: PASS. Check `header-actions.test.tsx` and the editor-page tests: they use a stub saver or `flush()`, so they should not change; if one relied on an immediate request, fix the test, not the autosaver.
+
+- [ ] **Step 4: Commit**
+
+```bash
+git add apps/web
+git commit -m "feat(web): debounce draft autosave"
+```
+
+---
+
 ## Task 10: Problems list and publish feedback
 
 **Files:**
@@ -5131,7 +5238,7 @@ M2 needs a way to configure every node in the editor. Node parameters are alread
 `apps/web/AGENTS.md`: in the "Graph editor" list add
 
 ```markdown
-  - Node forms are generated, not written per node: `details/parameters/` renders the field model from `@wira/core` (`fieldsOf(definition)`). Change what a form looks like with `.meta()` hints on the Zod schema (ADR-0017); add a widget to the renderer only when a hint cannot express it. Widgets keep text drafts locally and write valid values through `updateParameters`; `data-field-path` marks each field for focus requests.
+  - Node forms are generated, not written per node: `details/parameters/` renders the field model from `@wira/core` (`fieldsOf(definition)`). Change what a form looks like with `.meta()` hints on the Zod schema (ADR-0017); add a widget to the renderer only when a hint cannot express it. The panel keeps a local draft and Apply commits it with `renameNode` and `updateParameters`; widgets keep unparseable text locally and block Apply; `data-field-path` marks each field for focus requests.
   - Issues are derived by the store on every commit (`model/issues.ts`: severity, text, `issueTarget`). Show a problem through `issues`, never by calling `validateGraph` in a component.
 ```
 

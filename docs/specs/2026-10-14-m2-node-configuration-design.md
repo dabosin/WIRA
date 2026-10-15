@@ -162,7 +162,7 @@ Unknown types keep `UNKNOWN_NODE_SPEC`. Callers (`canConnect`, `openOutputs`, `d
 **Commands** (`commands.ts`):
 
 - `addNode` uses `latestDefinition(nodeType).version` and `initialParameters(describeParameters(parameterJsonSchema(definition)))`. Unknown types keep `typeVersion: 1` and `{}`.
-- `updateParameters { nodeId; parameters; field: string }` replaces the node's parameters. Rejected (same document) for an unknown node or deep-equal parameters. `field` is the edited field's path joined with `.` (for example `rules.0.value`); `applyCommand` ignores it, the store uses it.
+- `updateParameters { nodeId; parameters }` replaces the node's parameters. Rejected (same document) for an unknown node or deep-equal parameters.
 - `renameNode { nodeId; name }` trims; an empty name removes `name`. Rejected for an unknown node or no change.
 
 **Issues** (`issues.ts`):
@@ -196,35 +196,43 @@ export function editorIssues(document: EditorDocument): EditorIssue[];
 
 - **Issues are derived on commit.** `commit` computes `issues = editorIssues(next.document)` next to `buildView`, and stores them. The initial state computes them once. Selectors read `state.issues` or primitives derived from it (counts), never build arrays.
 - **View data.** `buildView` receives the issues: workflow nodes get `data.issueLevel: 'error' | 'warning'` (the worst of the node's issues) and `data.issueCount`; edges with an issue get `data.invalid: true`.
-- **Undo grouping.** The store remembers the last history-creating command's group key: `params:<nodeId>:<field>` for `updateParameters`, `name:<nodeId>` for `renameNode`, none for others. A command with the same key as the previous one replaces the newest document without pushing to `past`. The key resets on any other command, undo, redo and selection change.
+- **One history entry per command.** There is no undo grouping: node forms commit once, on Apply (section 5), so every accepted command is one history entry and one autosave request (debounced, section 8).
 - **Focusing a node.** `focusNode(nodeId, options: { select: boolean; field?: (string | number)[] })` sets `ui.focus = { nodeId, mode: 'center', nonce }` (a new nonce each call, so clicking the same item twice re-centres), and when `select` is true selects the node and sets `ui.focusField = { nodeId, path }`. `ui.focusNodeId` is replaced by `ui.focus`: the existing focus after `addNode` becomes `mode: 'reveal'` (pan only when off-screen, as today), and the canvas's `FocusNewNode` handles both modes (`setCenter` for `center`). `clearFocus` and `clearFocusField` reset them.
 - **Problems list state.** `ui.problemsOpen: boolean`, with `openProblems()` and `setProblemsOpen(open)`.
 
 ### 5. Parameter forms (`editor/details/`)
 
-**Panel layout** (`node-details-panel.tsx`), top to bottom: header (icon, name, close); **Name** input (placeholder: the type label; dispatches `renameNode`); description; problems for this node that have no field (for example the Delay refinement, `unreachable`); the parameter form, or "No settings" when the schema has no properties (Merge, Manual trigger); Type and ID in small text.
+**Save model: edit locally, apply explicitly.** A node form never writes to the store while the user types. The panel holds a local draft of the node's name and parameters, and **Apply** commits it: one `renameNode` (when the name changed) and one `updateParameters` (when the parameters changed), so one validation run, one canvas update and one autosave trigger per Apply. This matches Make's module dialog (OK commits to the scenario, Save persists); n8n and Zapier autosave the whole workflow in the background, which the debounced autosaver (section 8) covers. The panel is a `<form>`, so Enter in a single-line input applies.
 
-A node whose definition is unknown shows "This node type isn't available, so its parameters can't be edited" and the parameters as read-only JSON.
+- **Footer.** Apply (primary, disabled while the draft equals the applied node, or while a widget holds text it cannot write) and Revert (resets the draft to the applied node). A small "Unapplied changes" note shows while the draft differs.
+- **Discarding.** Selecting another node, closing the panel and undo or redo discard an unapplied draft without asking. The panel is keyed by node id and `historyEpoch`, so the draft starts again from the document.
+- **What the draft shows.** Field errors inside the form come from `editorIssues` run on a hypothetical document with the draft applied (memoized, local, no network), so the user sees problems before applying. The canvas badges, borders, node-level problem list in the panel and the problems popover show applied state only.
+- **A widget that cannot write.** An unparseable number or JSON subtree, or a duplicate map key, keeps its text locally and shows its inline message. Such a widget registers itself as blocking, which disables Apply, so a half-typed value is never applied silently.
+- **Name and parameters together.** When both changed, Apply makes two history entries (rename, then parameters).
 
-**Renderer** (`details/parameters/`): `ParameterForm({ node, definition })` renders `describeParameters(parameterJsonSchema(definition))` against `node.parameters`. Every change builds new parameters with an immutable set-at-path (or unset, which deletes the key) and dispatches `updateParameters` with the field's path. One component per field kind:
+**Panel layout** (`node-details-panel.tsx`), top to bottom: header (icon, name, close); **Name** input (placeholder: the type label; part of the draft); description; problems for this node that have no field (for example the Delay refinement, `unreachable`), from applied state; the parameter form, or "No settings" when the schema has no properties (Merge, Manual trigger); the Apply and Revert footer; Type and ID in small text.
+
+A node whose definition is unknown shows "This node type isn't available, so its parameters can't be edited" and the parameters as read-only JSON, with no footer.
+
+**Renderer** (`details/parameters/`): `ParameterForm({ node, definition })` renders `describeParameters(parameterJsonSchema(definition))` against the draft parameters. Every change builds new draft parameters with an immutable set-at-path (or unset, which deletes the key). One component per field kind:
 
 | Kind | Widget |
 | --- | --- |
 | `string` | text input |
-| `number`, `integer` | text input with `inputMode="decimal"`; keeps the typed text locally and dispatches only when it parses (integers must be whole); an empty input unsets the key; unparseable text shows "Enter a number" without dispatching |
+| `number`, `integer` | text input with `inputMode="decimal"`; keeps the typed text locally and writes to the draft only when it parses (integers must be whole); an empty input unsets the key; unparseable text shows "Enter a number" and blocks Apply |
 | `boolean` | checkbox |
 | `enum` | select with the option labels |
 | `object` | its properties in order, each labelled |
 | `array` | one bordered sub-form per item with a remove button; an "Add" button appends `initialValue(item)` (a union item starts as `{}`, so its first issue asks for the discriminator) |
-| `map` | rows of key input and value widget, plus "Add field", which adds a row with an empty key held locally until a key is typed; renaming a key keeps the row's position; an empty or duplicate key shows an inline error and is not dispatched until fixed |
+| `map` | rows of key input and value widget, plus "Add field", which adds a row with an empty key held locally until a key is typed; renaming a key keeps the row's position; an empty or duplicate key shows an inline error, is not written to the draft until fixed, and a duplicate blocks Apply |
 | `union` | the discriminator as one select listing every variant's values; changing it keeps properties present in both variants (the pointer survives `equals` → `exists`), drops the rest, seeds defaults of the new variant, then renders that variant's other properties |
 | `pointer` | node select plus path input (below) |
 | `json` | text input; valid JSON is stored parsed (`18`, `true`, `null`, `"18"`, `[1]`, `{"a":1}`), anything else as a string; a small tag after the input says how it was read: number, text, true/false, empty (null), list, object |
-| `unsupported` | textarea with the subtree as JSON; dispatches when it parses |
+| `unsupported` | textarea with the subtree as JSON; writes to the draft when it parses |
 
 **Pointer widget.** A select lists the node's ancestors, labelled by name or type label (the trigger reads "Manual trigger"), ordered by position. A path input takes `body/email`. The stored value is `/<nodeId>` plus `/<path>` when the path is not empty; the path is split on `/` and each segment escaped (`~` → `~0`); typed slashes always mean nesting. A stored pointer whose node is not an ancestor shows a "Missing node" option selected (and the `invalid_pointer` error). With no ancestors the select is disabled with the hint "Connect this node first". Changing the node keeps the path.
 
-**Field errors.** Each widget shows the issues of its node whose `path` equals its own path, under the field: warnings in the warning colour, errors in the danger colour. Errors are always shown.
+**Field errors.** Each widget shows the issues of the draft whose `path` equals its own path, under the field: warnings in the warning colour, errors in the danger colour. Errors are always shown.
 
 **Focusing a field.** Every widget's input carries `data-field-path` (the path joined with `.`). When `ui.focusField` matches the open node, the panel scrolls that element into view, focuses it (for a select, its trigger) and calls `clearFocusField`. When the path points into a union variant or array item that does not exist (for example `rules` itself), the nearest rendered ancestor is focused.
 
@@ -246,15 +254,20 @@ A node whose definition is unknown shows "This node type isn't available, so its
   - graph-level issues (no node, no edge) are not clickable.
 - **Failed publish or run.** On `InvalidGraphApiError`, the toast keeps its title, its lines use the editor's issue texts for issues the editor knows (falling back to the server message), and the store's `openProblems()` opens the list. Publish and Run stay enabled; the server remains the authority.
 
+### 8. Autosave debounce (`repository/draft-autosaver.ts`)
+
+The API will be remote, so a request per applied edit is too chatty. `DraftAutosaver.save` stores the newest document and arms a trailing timer (`debounceMs`, default 1000) capped by `maxWaitMs` (default 5000) from the first unsaved change; the request goes out when the timer fires. While a request is in flight, newer documents wait for it and then for the debounce again. `flush()` cancels the timer and sends at once, so Publish, Run and leaving the page keep their guarantee. `hasUnsavedChanges()` stays true from the first `save` until the server confirms, and the status reads `saving` during the wait. A document equal to the confirmed one (after an undo) cancels the timer and settles as `saved`. Conflict and error handling are unchanged.
+
 ## Error handling
 
 | Situation | Result |
 | --- | --- |
 | A schema shape the field model does not understand | That subtree renders as a JSON textarea; the rest of the form works |
 | Node type unknown to this build | Read-only parameters; `unknown_node` error |
-| Number or JSON text that does not parse | Kept locally, inline message, nothing dispatched |
+| Number or JSON text that does not parse | Kept locally, inline message, Apply disabled |
+| Unapplied draft when the node is deselected, the panel closes, or undo or redo runs | Discarded without asking |
 | Upstream node deleted or disconnected | Pointer shows "Missing node"; `invalid_pointer` error; publish rejected |
-| Parameters edited while a save is in flight | The autosaver sends the newest document after the current request, as today |
+| Edits applied while a save is in flight | The autosaver sends the newest document after the current request and the debounce (section 8) |
 | Field path from an issue no longer rendered | The nearest rendered ancestor is focused |
 
 ## Testing
@@ -264,8 +277,9 @@ A node whose definition is unknown shows "This node type isn't available, so its
 - **Core, `collectPointers`:** pointers inside array items, map values and the matching union variant, with paths.
 - **Core, `validateGraph`:** `missing_parameter` with path for an absent key, an absent discriminator and an empty `rules`; `invalid_parameters` for a wrong value, with Zod's message; `invalid_pointer` for a sibling branch, a downstream node and a missing node, none for the trigger or an indirect ancestor; existing tests updated to per-issue reporting.
 - **Web model:** `getNodeSpec` from definitions and the unknown fallback; `paletteEntries` and groups; `addNode` version and seeded parameters; `updateParameters` and `renameNode` including rejections; `editorIssues` severity, texts and order; `isParameterIssue`.
-- **Web store:** issues and view data recomputed on commit, undo and redo; undo grouping per field and its resets; `focusNode` with and without `select`; nonce changes on repeat.
-- **Web DOM (happy-dom):** Delay form (number parsing, unit select, refinement error at the top); Transform map rows (add, rename, duplicate key); Condition (add rule, operator switch keeps the pointer and removes `value`, JSON value tag); pointer select lists only ancestors and shows "Missing node"; the problems button counts, the list opens, clicking a parameter issue opens the panel and focuses the field, clicking `unreachable` does not open the panel; a failed publish opens the list; the palette shows Transform.
+- **Web store:** issues and view data recomputed on commit, undo and redo; one history entry and one save request per command; `focusNode` with and without `select`; nonce changes on repeat.
+- **Autosaver:** a burst of saves sends one request with the newest document; `maxWaitMs` caps the wait; `flush()` sends at once; a save during a request waits for it and the debounce; a document equal to the confirmed one cancels the timer.
+- **Web DOM (happy-dom):** Apply, Revert and Enter apply the draft once; nothing reaches the store before Apply; switching node discards the draft; a blocking widget disables Apply; Delay form (number parsing, unit select, refinement error at the top); Transform map rows (add, rename, duplicate key); Condition (add rule, operator switch keeps the pointer and removes `value`, JSON value tag); pointer select lists only ancestors and shows "Missing node"; the problems button counts, the list opens, clicking a parameter issue opens the panel and focuses the field, clicking `unreachable` does not open the panel; a failed publish opens the list; the palette shows Transform.
 - **API:** the invalid-graph test asserts `missing_parameter` with `path` in the 422 body.
 - **Manual check:** the "done when" workflow built in the browser; on the way, check the warning and error borders, the problems list, and clicking an issue on a node outside the viewport.
 
