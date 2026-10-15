@@ -3,6 +3,7 @@ import { ApiError } from '../../../api';
 import { DraftAutosaveError } from '../repository/draft-autosaver';
 import { DraftConflictError, InvalidGraphApiError } from '../repository/workflow-repository';
 import { describeActionError } from './action-errors';
+import { doc, edge, node } from './model/test-fixtures';
 
 function issues(count: number) {
   return Array.from({ length: count }, (_, index) => ({
@@ -12,6 +13,24 @@ function issues(count: number) {
 }
 
 describe('describeActionError', () => {
+  it('uses the editor wording when the document is known', () => {
+    const document = doc(
+      [
+        node('trigger', 'manual-trigger'),
+        { ...node('wait', 'delay'), parameters: { unit: 'seconds' } },
+      ],
+      [edge('trigger', 'wait')],
+    );
+    const error = new InvalidGraphApiError([
+      { code: 'missing_parameter', message: 'Required', nodeId: 'wait', path: ['amount'] },
+    ]);
+
+    expect(describeActionError('publish', error, document)).toEqual({
+      title: "Can't publish",
+      description: 'Delay › Amount is required',
+    });
+  });
+
   it('lists graph issues under the action title', () => {
     expect(describeActionError('publish', new InvalidGraphApiError(issues(2)))).toEqual({
       title: "Can't publish",

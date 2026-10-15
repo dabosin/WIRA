@@ -3,6 +3,7 @@ import { Link } from '@tanstack/react-router';
 import type { WorkflowDetail } from '@wira/contracts';
 import { Button } from '../../../components/ui/button';
 import { HeaderActions } from './header-actions';
+import { ProblemsButton } from './problems/problems-button';
 import { PublishBadge } from './publish-badge';
 import { SaveStatusIndicator } from './save-status';
 import { useEditorStore } from './store/editor-store-context';
@@ -29,6 +30,7 @@ export function EditorHeader({ workflow }: { workflow: WorkflowDetail }) {
       <div className="ml-auto flex items-center gap-3">
         <SaveStatusIndicator />
         <PublishBadge workflow={workflow} />
+        <ProblemsButton />
         <HeaderActions workflowId={workflow.id} />
         <Button
           size="sm"

@@ -2,6 +2,8 @@ import { toast } from 'sonner';
 import { ApiError } from '../../../api';
 import { DraftAutosaveError } from '../repository/draft-autosaver';
 import { DraftConflictError, InvalidGraphApiError } from '../repository/workflow-repository';
+import { describeIssue } from './model/issues';
+import type { EditorDocument } from './model/types';
 
 export type HeaderAction = 'publish' | 'run';
 
@@ -10,10 +12,13 @@ const MAX_LISTED_ISSUES = 5;
 export function describeActionError(
   action: HeaderAction,
   error: unknown,
+  document?: EditorDocument,
 ): { title: string; description?: string } {
   const title = action === 'publish' ? "Can't publish" : "Can't run";
   if (error instanceof InvalidGraphApiError) {
-    const listed = error.issues.slice(0, MAX_LISTED_ISSUES).map((issue) => issue.message);
+    const listed = error.issues
+      .slice(0, MAX_LISTED_ISSUES)
+      .map((issue) => (document ? describeIssue(issue, document) : issue.message));
     const rest = error.issues.length - listed.length;
     return {
       title,
@@ -33,8 +38,12 @@ export function describeActionError(
   return { title, description: error instanceof Error ? error.message : String(error) };
 }
 
-export function showActionError(action: HeaderAction, error: unknown): void {
-  const { title, description } = describeActionError(action, error);
+export function showActionError(
+  action: HeaderAction,
+  error: unknown,
+  document?: EditorDocument,
+): void {
+  const { title, description } = describeActionError(action, error, document);
   toast.error(title, {
     description: description && <span className="whitespace-pre-line">{description}</span>,
   });

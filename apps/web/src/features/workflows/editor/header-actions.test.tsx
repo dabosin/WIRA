@@ -58,8 +58,35 @@ describe('header actions', () => {
     fireEvent.click(button('Publish'));
 
     expect(await screen.findByText("Can't publish")).toBeTruthy();
-    expect(screen.getByText(/expected exactly one trigger, found 0/)).toBeTruthy();
+    // The toast and the problems list both say it.
+    expect((await screen.findAllByText(/needs exactly one trigger/)).length).toBeGreaterThanOrEqual(
+      2,
+    );
     expect(screen.getByText('Not published')).toBeTruthy();
+  });
+
+  it('opens the problems list when running fails validation', async () => {
+    const repository = createFakeWorkflowRepository();
+    const created = await repository.create({ name: 'Empty' });
+    renderApp(`/workflows/${created.id}`, repository);
+    await screen.findByRole('heading', { name: 'Empty' });
+    expect(screen.queryByRole('heading', { name: 'Problems' })).toBeNull();
+
+    fireEvent.click(button('Run'));
+
+    expect(await screen.findByRole('heading', { name: 'Problems' })).toBeTruthy();
+  });
+
+  it('opens the problems list when publishing fails validation', async () => {
+    const repository = createFakeWorkflowRepository();
+    const created = await repository.create({ name: 'Empty' });
+    renderApp(`/workflows/${created.id}`, repository);
+    await screen.findByRole('heading', { name: 'Empty' });
+    expect(screen.queryByRole('heading', { name: 'Problems' })).toBeNull();
+
+    fireEvent.click(button('Publish'));
+
+    expect(await screen.findByRole('heading', { name: 'Problems' })).toBeTruthy();
   });
 
   it('saves pending edits before publishing', async () => {

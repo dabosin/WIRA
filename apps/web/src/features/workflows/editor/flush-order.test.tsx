@@ -8,7 +8,9 @@ import { createFakeWorkflowRepository, seedWorkflow } from '../../../test/fake-w
 import { DraftAutosaveError, type DraftAutosaver } from '../repository/draft-autosaver';
 import { WorkflowRepositoryProvider } from '../repository/repository-context';
 import { HeaderActions } from './header-actions';
+import { doc, node } from './model/test-fixtures';
 import { DraftAutosaverProvider } from './store/draft-autosaver-context';
+import { EditorStoreProvider } from './store/editor-store-context';
 
 afterEach(() => {
   cleanup();
@@ -32,7 +34,12 @@ async function renderActions(flush: () => Promise<void>) {
     <WorkflowRepositoryProvider repository={repository}>
       <QueryClientProvider client={new QueryClient()}>
         <DraftAutosaverProvider saver={stubSaver(flush)}>
-          <HeaderActions workflowId={created.id} />
+          <EditorStoreProvider
+            initial={{ id: created.id, ...doc([node('trigger', 'manual-trigger')], []) }}
+            deps={{ save: () => {} }}
+          >
+            <HeaderActions workflowId={created.id} />
+          </EditorStoreProvider>
         </DraftAutosaverProvider>
         <Toaster />
       </QueryClientProvider>

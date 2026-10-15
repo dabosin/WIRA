@@ -4,15 +4,23 @@ import { toast } from 'sonner';
 import { Button } from '../../../components/ui/button';
 import { workflowKeys } from '../repository/queries';
 import { useWorkflowRepository } from '../repository/repository-context';
-import { showActionError } from './action-errors';
+import { InvalidGraphApiError } from '../repository/workflow-repository';
+import { showActionError, type HeaderAction } from './action-errors';
 import { showRunToast } from './run-toast';
 import { useDraftAutosaver, useSaveStatus } from './store/draft-autosaver-context';
+import { useEditorStoreApi } from './store/editor-store-context';
 
 export function HeaderActions({ workflowId }: { workflowId: string }) {
   const repository = useWorkflowRepository();
   const queryClient = useQueryClient();
   const saver = useDraftAutosaver();
   const conflict = useSaveStatus() === 'conflict';
+  const store = useEditorStoreApi();
+
+  function reportFailure(action: HeaderAction, error: unknown) {
+    showActionError(action, error, store.getState().document);
+    if (error instanceof InvalidGraphApiError) store.getState().openProblems();
+  }
 
   const publish = useMutation({
     mutationFn: async () => {
@@ -24,7 +32,7 @@ export function HeaderActions({ workflowId }: { workflowId: string }) {
       void queryClient.invalidateQueries({ queryKey: workflowKeys.detail(workflowId) });
       void queryClient.invalidateQueries({ queryKey: workflowKeys.all, exact: true });
     },
-    onError: (error) => showActionError('publish', error),
+    onError: (error) => reportFailure('publish', error),
   });
 
   const run = useMutation({
@@ -33,7 +41,7 @@ export function HeaderActions({ workflowId }: { workflowId: string }) {
       return repository.startTestRun(workflowId, { triggerPayload: {} });
     },
     onSuccess: (started) => showRunToast(started.id),
-    onError: (error) => showActionError('run', error),
+    onError: (error) => reportFailure('run', error),
   });
 
   return (
