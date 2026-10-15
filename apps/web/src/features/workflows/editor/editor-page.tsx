@@ -4,7 +4,7 @@ import type { WorkflowDetail } from '@wira/contracts';
 import { useEffect, useState } from 'react';
 import { createDraftAutosaver } from '../repository/draft-autosaver';
 import { onDraftSaved, workflowQuery } from '../repository/queries';
-import { useWorkflowRepository } from '../repository/repository-context';
+import { useAutosaveTiming, useWorkflowRepository } from '../repository/repository-context';
 import { WorkflowCanvas } from './canvas/workflow-canvas';
 import { DeleteNodeDialog } from './delete-node-dialog';
 import { NodeDetailsPanel } from './details/node-details-panel';
@@ -56,6 +56,7 @@ export function EditorPage() {
 function WorkflowEditor({ workflow }: { workflow: WorkflowDetail }) {
   const repository = useWorkflowRepository();
   const queryClient = useQueryClient();
+  const autosaveTiming = useAutosaveTiming();
   // Built once per opened workflow, like the store. Later query updates only refresh header data.
   const [initial] = useState(() => ({
     id: workflow.id,
@@ -69,9 +70,20 @@ function WorkflowEditor({ workflow }: { workflow: WorkflowDetail }) {
       confirmed: { graph: initial.graph, positions: initial.positions },
       revision: workflow.draftRevision,
       onSaved: (detail) => onDraftSaved(queryClient, detail),
+      ...autosaveTiming,
     }),
   );
   const [deps] = useState<EditorDeps>(() => ({ save: (document) => saver.save(document) }));
+
+  // Leaving the editor sends a save the debounce still holds, so reopening the workflow reads it.
+  // StrictMode runs this cleanup once on mount too; with nothing pending `flush` resolves at once.
+  useEffect(
+    () => () => {
+      // The editor is gone, so a failure surfaces nowhere; the next open loads what the server has.
+      saver.flush().catch(() => {});
+    },
+    [saver],
+  );
 
   useEffect(() => {
     function warnAboutUnsavedChanges(event: BeforeUnloadEvent) {

@@ -1,10 +1,14 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createFakeWorkflowRepository } from '../../../test/fake-workflow-repository';
 import { applyCommand } from '../editor/model/commands';
 import { withFallbackPositions } from '../editor/model/fallback-layout';
 import { doc, edge, node } from '../editor/model/test-fixtures';
 import type { EditorDocument } from '../editor/model/types';
-import { DraftAutosaveError, createDraftAutosaver } from './draft-autosaver';
+import {
+  DraftAutosaveError,
+  createDraftAutosaver,
+  type DraftAutosaverOptions,
+} from './draft-autosaver';
 import { DraftConflictError } from './workflow-repository';
 
 // trigger at {0, 0}, delay at {300, 0}
@@ -25,7 +29,10 @@ function addMerge(document: EditorDocument): EditorDocument {
   );
 }
 
-async function setup(confirmed: EditorDocument = base) {
+async function setup(
+  confirmed: EditorDocument = base,
+  timing: Partial<Pick<DraftAutosaverOptions, 'debounceMs' | 'maxWaitMs'>> = {},
+) {
   const repository = createFakeWorkflowRepository();
   const created = await repository.create({
     name: 'Test',
@@ -42,6 +49,7 @@ async function setup(confirmed: EditorDocument = base) {
     confirmed,
     revision: created.draftRevision,
     onSaved,
+    ...timing,
   });
   return {
     repository,
@@ -54,9 +62,24 @@ async function setup(confirmed: EditorDocument = base) {
   };
 }
 
-afterEach(() => {
-  vi.restoreAllMocks();
+beforeEach(() => {
+  vi.useFakeTimers();
 });
+
+afterEach(() => {
+  try {
+    // No timer may outlive the saver's work.
+    expect(vi.getTimerCount()).toBe(0);
+  } finally {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  }
+});
+
+/** Lets the debounce elapse and the request settle. */
+async function elapse(ms = 1000): Promise<void> {
+  await vi.advanceTimersByTimeAsync(ms);
+}
 
 describe('createDraftAutosaver', () => {
   it('patches only the positions a move changed', async () => {
@@ -132,7 +155,8 @@ describe('createDraftAutosaver', () => {
     const added = addMerge(base);
 
     saver.save(added);
-    await vi.waitFor(() => expect(saver.getStatus()).toBe('error'));
+    await elapse();
+    expect(saver.getStatus()).toBe('error');
     const moved = move(added, 'merge-m1', 624, 120);
     saver.save(moved);
     await saver.flush();
@@ -158,6 +182,7 @@ describe('createDraftAutosaver', () => {
 
     const first = addMerge(base);
     saver.save(first);
+    await elapse();
     const second = move(first, 'merge-m1', 624, 120);
     saver.save(second);
     saver.save(move(second, 'merge-m1', 648, 120));
@@ -179,7 +204,8 @@ describe('createDraftAutosaver', () => {
     const added = addMerge(base);
 
     saver.save(added);
-    await vi.waitFor(() => expect(saver.getStatus()).toBe('conflict'));
+    await elapse();
+    expect(saver.getStatus()).toBe('conflict');
     saver.save(move(added, 'merge-m1', 624, 120));
 
     await expect(saver.flush()).rejects.toBeInstanceOf(DraftConflictError);
@@ -192,7 +218,8 @@ describe('createDraftAutosaver', () => {
     saveDraft.mockRejectedValueOnce(new Error('offline'));
 
     saver.save(addMerge(base));
-    await vi.waitFor(() => expect(saver.getStatus()).toBe('error'));
+    await elapse();
+    expect(saver.getStatus()).toBe('error');
     await saver.flush();
 
     expect(saver.getStatus()).toBe('saved');
@@ -206,7 +233,8 @@ describe('createDraftAutosaver', () => {
       .mockRejectedValueOnce(new Error('offline'));
 
     saver.save(addMerge(base));
-    await vi.waitFor(() => expect(saver.getStatus()).toBe('error'));
+    await elapse();
+    expect(saver.getStatus()).toBe('error');
 
     const failure = await saver.flush().catch((error: unknown) => error);
     expect(failure).toBeInstanceOf(DraftAutosaveError);
@@ -232,7 +260,8 @@ describe('createDraftAutosaver', () => {
     const { repository, workflowId, saver, saveDraft } = await setup();
     saveDraft.mockRejectedValueOnce(new Error('offline'));
     saver.save(addMerge(base));
-    await vi.waitFor(() => expect(saver.getStatus()).toBe('error'));
+    await elapse();
+    expect(saver.getStatus()).toBe('error');
 
     // Undo of the failed add: the editor and the server agree again.
     saver.save({ graph: base.graph, positions: { ...base.positions } });
@@ -255,10 +284,12 @@ describe('createDraftAutosaver', () => {
     );
     const first = addMerge(base);
     saver.save(first);
+    await elapse();
     const newer = move(first, 'merge-m1', 624, 120);
     saver.save(newer);
     fail(new Error('offline'));
-    await vi.waitFor(() => expect(saver.getStatus()).toBe('error'));
+    await elapse();
+    expect(saver.getStatus()).toBe('error');
 
     expect(saver.hasUnsavedChanges()).toBe(true);
     await saver.flush();
@@ -327,6 +358,227 @@ describe('createDraftAutosaver', () => {
 
     expect(patchLayout).toHaveBeenCalledWith(workflowId, {
       positions: { trigger: opened.positions.trigger, delay: { x: 648, y: 0 } },
+    });
+  });
+
+  describe('debounce', () => {
+    it('sends one request with the newest document after a burst of saves', async () => {
+      const { saver, saveDraft, patchLayout } = await setup();
+      const added = addMerge(base);
+
+      saver.save(added);
+      await elapse(500);
+      saver.save(move(added, 'merge-m1', 624, 120));
+      await elapse(999);
+      expect(saveDraft).not.toHaveBeenCalled();
+      expect(patchLayout).not.toHaveBeenCalled();
+
+      await elapse(1);
+      expect(saveDraft).toHaveBeenCalledTimes(1);
+      expect(saveDraft).toHaveBeenCalledWith(
+        expect.any(String),
+        expect.objectContaining({
+          layout: { positions: expect.objectContaining({ 'merge-m1': { x: 624, y: 120 } }) },
+        }),
+      );
+      expect(saver.getStatus()).toBe('saved');
+    });
+
+    it('sends at maxWaitMs under a continuous stream of saves', async () => {
+      const { saver, patchLayout } = await setup(base, { debounceMs: 1000, maxWaitMs: 5000 });
+
+      // Saves at 0, 400, ... 4800 ms keep resetting the 1 s debounce.
+      for (let i = 0; i < 12; i++) {
+        saver.save(move(base, 'delay', 324 + i * 24, 0));
+        await elapse(400);
+      }
+      expect(patchLayout).not.toHaveBeenCalled();
+
+      saver.save(move(base, 'delay', 696, 0));
+      await elapse(199);
+      expect(patchLayout).not.toHaveBeenCalled();
+      await elapse(1);
+      expect(patchLayout).toHaveBeenCalledTimes(1);
+      expect(patchLayout).toHaveBeenCalledWith(expect.any(String), {
+        positions: { delay: { x: 696, y: 0 } },
+      });
+      expect(saver.getStatus()).toBe('saved');
+    });
+
+    it('starts a fresh maxWait window after a maxWait send', async () => {
+      const { saver, patchLayout } = await setup(base, { debounceMs: 1000, maxWaitMs: 5000 });
+      let x = 300;
+      const keepSaving = async (until: number) => {
+        for (let t = 0; t < until; t += 400) {
+          saver.save(move(base, 'delay', (x += 24), 0));
+          await elapse(400);
+        }
+      };
+
+      // Saves at 0..4800 ms: the cap sends at 5000 ms.
+      await keepSaving(5200);
+      expect(patchLayout).toHaveBeenCalledTimes(1);
+
+      // The next window starts with the first save after that send. Saves every 400 ms for 4.8 s
+      // send nothing; the cap then fires 5 s after the window's first save.
+      await keepSaving(4800);
+      expect(patchLayout).toHaveBeenCalledTimes(1);
+      saver.save(move(base, 'delay', (x += 24), 0));
+      await elapse(199);
+      expect(patchLayout).toHaveBeenCalledTimes(1);
+      await elapse(1);
+      expect(patchLayout).toHaveBeenCalledTimes(2);
+    });
+
+    it('flush sends at once and resolves after the server confirms', async () => {
+      const { saver, saveDraft, realSaveDraft } = await setup();
+      let release!: () => void;
+      const gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      saveDraft.mockImplementationOnce(async (...args) => {
+        await gate;
+        return realSaveDraft(...args);
+      });
+
+      saver.save(addMerge(base));
+      expect(saver.hasUnsavedChanges()).toBe(true);
+      expect(saver.getStatus()).toBe('saving');
+      await elapse(100);
+      expect(saveDraft).not.toHaveBeenCalled();
+
+      let resolved = false;
+      const flushed = saver.flush().then(() => {
+        resolved = true;
+      });
+      await elapse(0);
+      expect(saveDraft).toHaveBeenCalledTimes(1);
+      expect(resolved).toBe(false);
+      expect(saver.hasUnsavedChanges()).toBe(true);
+
+      release();
+      await flushed;
+      expect(saver.hasUnsavedChanges()).toBe(false);
+      expect(saver.getStatus()).toBe('saved');
+    });
+
+    it('waits for the request in flight and then for the debounce again', async () => {
+      const { saver, saveDraft, patchLayout, realSaveDraft } = await setup();
+      let release!: () => void;
+      const gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      saveDraft.mockImplementationOnce(async (...args) => {
+        await gate;
+        return realSaveDraft(...args);
+      });
+      const first = addMerge(base);
+      saver.save(first);
+      await elapse();
+      expect(saveDraft).toHaveBeenCalledTimes(1);
+
+      saver.save(move(first, 'merge-m1', 624, 120));
+      await elapse(3000);
+      expect(patchLayout).not.toHaveBeenCalled();
+
+      release();
+      await elapse(999);
+      expect(patchLayout).not.toHaveBeenCalled();
+      expect(saver.getStatus()).toBe('saving');
+      await elapse(1);
+      expect(patchLayout).toHaveBeenCalledTimes(1);
+      expect(saver.getStatus()).toBe('saved');
+    });
+
+    it('settles as saved when the document returns to the confirmed one', async () => {
+      const { saver, saveDraft, patchLayout } = await setup();
+
+      saver.save(move(base, 'delay', 600, 0));
+      expect(saver.getStatus()).toBe('saving');
+      saver.save({ graph: base.graph, positions: { ...base.positions } });
+
+      expect(saver.getStatus()).toBe('saved');
+      expect(saver.hasUnsavedChanges()).toBe(false);
+      await elapse(10_000);
+      expect(saveDraft).not.toHaveBeenCalled();
+      expect(patchLayout).not.toHaveBeenCalled();
+    });
+
+    it('settles as saved when an undo reaches the old document during a request', async () => {
+      const { saver, saveDraft, patchLayout, realSaveDraft } = await setup();
+      let release!: () => void;
+      const gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      saveDraft.mockImplementationOnce(async (...args) => {
+        await gate;
+        return realSaveDraft(...args);
+      });
+      const added = addMerge(base);
+      saver.save(added);
+      await elapse();
+
+      // Equal to the document confirmed before the request, but not to what the server will hold.
+      saver.save({ graph: base.graph, positions: { ...base.positions } });
+      release();
+      await elapse(1000);
+
+      expect(saveDraft).toHaveBeenCalledTimes(2);
+      expect(patchLayout).not.toHaveBeenCalled();
+      expect(saver.getStatus()).toBe('saved');
+    });
+
+    it('flush during an in-flight request sends the newest pending document at once', async () => {
+      const { saver, saveDraft, patchLayout, realSaveDraft } = await setup();
+      let release!: () => void;
+      const gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      saveDraft.mockImplementationOnce(async (...args) => {
+        await gate;
+        return realSaveDraft(...args);
+      });
+      const first = addMerge(base);
+      saver.save(first);
+      await elapse();
+      saver.save(move(first, 'merge-m1', 624, 120));
+      const flushed = saver.flush();
+
+      release();
+      await flushed;
+      expect(patchLayout).toHaveBeenCalledTimes(1);
+      expect(saver.getStatus()).toBe('saved');
+    });
+
+    it('arms the timer again for a save after a failed request', async () => {
+      const { saver, saveDraft } = await setup();
+      saveDraft.mockRejectedValueOnce(new Error('offline'));
+      saver.save(addMerge(base));
+      await elapse();
+      expect(saver.getStatus()).toBe('error');
+
+      saver.save(addMerge(base));
+      expect(saver.getStatus()).toBe('saving');
+      await elapse(999);
+      expect(saveDraft).toHaveBeenCalledTimes(1);
+      await elapse(1);
+      expect(saveDraft).toHaveBeenCalledTimes(2);
+      expect(saver.getStatus()).toBe('saved');
+    });
+
+    it('never arms a timer after a conflict', async () => {
+      const { repository, workflowId, saver, saveDraft } = await setup();
+      repository.saveFromElsewhere(workflowId, base.graph);
+      const added = addMerge(base);
+      saver.save(added);
+      await elapse();
+      expect(saver.getStatus()).toBe('conflict');
+
+      saver.save(move(added, 'merge-m1', 624, 120));
+      expect(vi.getTimerCount()).toBe(0);
+      await elapse(10_000);
+      expect(saveDraft).toHaveBeenCalledTimes(1);
+      expect(saver.getStatus()).toBe('conflict');
     });
   });
 });

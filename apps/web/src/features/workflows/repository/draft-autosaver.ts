@@ -20,6 +20,10 @@ export interface DraftAutosaverOptions {
   confirmed: EditorDocument;
   revision: number;
   onSaved?: (detail: WorkflowDetail) => void;
+  /** Quiet time after the last `save` before a request is sent. Default 1000. */
+  debounceMs?: number;
+  /** Longest a change waits, counted from the first unsaved one. Default 5000. */
+  maxWaitMs?: number;
 }
 
 export class DraftAutosaveError extends Error {
@@ -44,17 +48,20 @@ function changedPositions(
 }
 
 /**
- * Sends one request at a time. A document whose graph is the same object as the confirmed
+ * Debounces saves (trailing `debounceMs`, capped by `maxWaitMs`) and sends one request at a time;
+ * `flush` sends at once. A document whose graph is the same object as the confirmed
  * one only moved nodes and is sent as a layout patch; anything else is a full draft save.
  */
 export function createDraftAutosaver(options: DraftAutosaverOptions): DraftAutosaver {
-  const { repository, workflowId, onSaved } = options;
+  const { repository, workflowId, onSaved, debounceMs = 1000, maxWaitMs = 5000 } = options;
   let confirmed = options.confirmed;
   let revision = options.revision;
   let pending: EditorDocument | null = null;
   let inFlight = false;
   let status: SaveStatus = 'saved';
   let lastError: unknown;
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  let firstUnsavedAt: number | null = null;
   const listeners = new Set<() => void>();
   let waiters: Array<{ resolve: () => void; reject: (error: Error) => void }> = [];
 
@@ -106,7 +113,48 @@ export function createDraftAutosaver(options: DraftAutosaverOptions): DraftAutos
     }
   }
 
+  function disarm(): void {
+    if (timer !== null) {
+      clearTimeout(timer);
+      timer = null;
+    }
+  }
+
+  /**
+   * Decides what happens to `pending`: nothing while a request is in flight (its completion calls
+   * this again), an immediate send when a flush is waiting or there is nothing left to wait for,
+   * otherwise a debounced send.
+   */
+  function schedule(): void {
+    if (status === 'conflict') {
+      disarm();
+      return;
+    }
+    if (inFlight) {
+      if (pending !== null) setStatus('saving');
+      return;
+    }
+    if (pending !== null && isNoop(pending)) pending = null;
+    if (pending === null || waiters.length > 0) {
+      pump();
+      return;
+    }
+    setStatus('saving');
+    const now = performance.now();
+    firstUnsavedAt ??= now;
+    disarm();
+    timer = setTimeout(
+      () => {
+        timer = null;
+        pump();
+      },
+      Math.min(debounceMs, Math.max(0, firstUnsavedAt + maxWaitMs - now)),
+    );
+  }
+
   function pump(): void {
+    disarm();
+    firstUnsavedAt = null;
     if (inFlight || status === 'conflict') return;
     let document = pending;
     if (document && isNoop(document)) {
@@ -124,7 +172,7 @@ export function createDraftAutosaver(options: DraftAutosaverOptions): DraftAutos
     send(document).then(
       () => {
         inFlight = false;
-        pump();
+        schedule();
       },
       (error: unknown) => {
         inFlight = false;
@@ -141,14 +189,14 @@ export function createDraftAutosaver(options: DraftAutosaverOptions): DraftAutos
       // The newest document always wins. If it equals the confirmed one (for example after an
       // undo of a failed change), `pump` drops it without a request and the status is 'saved'.
       pending = document;
-      pump();
+      schedule();
     },
 
     flush() {
       if (status === 'conflict') return Promise.reject(new DraftConflictError());
       if (!inFlight && pending === null && status === 'saved') return Promise.resolve();
       const settled = new Promise<void>((resolve, reject) => waiters.push({ resolve, reject }));
-      if (!inFlight) pump();
+      schedule();
       return settled;
     },
 

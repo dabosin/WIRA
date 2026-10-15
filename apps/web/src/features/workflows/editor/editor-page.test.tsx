@@ -152,7 +152,7 @@ describe('EditorPage', () => {
 
     fireEvent.click(paletteItem(/^Merge/));
     await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
-    expect(screen.getByText('Saved')).toBeTruthy();
+    expect(await screen.findByText('Saved')).toBeTruthy();
     expect(await savedNodeTypes(repository, created.id)).toEqual([
       'manual-trigger',
       'delay',
@@ -183,16 +183,34 @@ describe('EditorPage', () => {
     const saveDraft = repository.saveDraft.bind(repository);
     let release: () => void = () => {};
     const gate = new Promise<void>((resolve) => (release = resolve));
-    vi.spyOn(repository, 'saveDraft').mockImplementationOnce(async (...args) => {
+    const spy = vi.spyOn(repository, 'saveDraft').mockImplementationOnce(async (...args) => {
       await gate;
       return saveDraft(...args);
     });
 
     fireEvent.click(paletteItem(/^Delay/));
+    // 'Saving…' also shows while the debounce waits, so check the request itself is held open.
+    await waitFor(() => expect(spy).toHaveBeenCalledOnce());
     expect(await screen.findByText('Saving…')).toBeTruthy();
 
     release();
     expect(await screen.findByText('Saved')).toBeTruthy();
+  });
+
+  it('sends a save the debounce still holds when the editor is left', async () => {
+    const repository = createFakeWorkflowRepository();
+    const created = await seedWorkflow(repository, 'Lead pipeline');
+    const saveDraft = vi.spyOn(repository, 'saveDraft');
+    // A debounce far longer than the test: only the unmount flush can send the edit.
+    const view = renderApp(`/workflows/${created.id}`, repository, { debounceMs: 60_000 });
+    await screen.findByRole('heading', { name: 'Lead pipeline' });
+
+    fireEvent.click(paletteItem(/^Delay/));
+    expect(saveDraft).not.toHaveBeenCalled();
+    view.unmount();
+
+    await waitFor(() => expect(saveDraft).toHaveBeenCalledOnce());
+    expect(await savedNodeTypes(repository, created.id)).toEqual(['manual-trigger', 'delay']);
   });
 
   it('does not cache a save that finishes after the editor was left', async () => {
