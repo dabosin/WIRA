@@ -24,3 +24,4 @@ Short, numbered records of architecture decisions. This folder is the source of 
 | [014](0014-local-first-graph-migration.md) | Local-first milestones without auth; reuse the existing graph editor before the lead pipeline | Accepted | 2026-10-04 |
 | [015](0015-frontend-stack-and-editor-state.md) | Tailwind and shadcn with themeable tokens; one Zustand store per open editor, TanStack Query for server data | Accepted | 2026-10-11 |
 | [016](0016-test-runs-and-layout.md) | Test runs freeze the draft as a `test` version; layout stored beside the graph | Accepted | 2026-10-12 |
+| [017](0017-parameter-forms-from-json-schema.md) | Parameter forms are generated from the node's JSON Schema with `.meta()` hints | Accepted | 2026-10-15 |

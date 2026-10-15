@@ -8,7 +8,7 @@ alwaysApply: false
 
 Every node type has three parts, added together:
 
-1. **Definition** in `packages/contracts/src/nodes/<type>.ts`: `type`, `version`, `incoming` (`none`, `one` or `many`), `outgoing` (output handles; `[null]` for one unnamed output), parameter schema and output schema.
+1. **Definition** in `packages/contracts/src/nodes/<type>.ts`: `type`, `version`, `incoming` (`none`, `one` or `many`), `outgoing` (output handles; `[null]` for one unnamed output), parameter schema and output schema. Give it a `description` and `.meta()` hints (`title`, `description`, `widget`, `default`, `optionLabels`) on the parameter schema: the editor builds the node's form from them (ADR-0017). Use `JsonPointer` for values read from earlier steps and `.meta({ default })`, not `.default()`, for defaults.
 2. **Implementation** in `apps/worker/src/nodes/<type>.ts`: a function that receives validated parameters, the outputs of every upstream node that ran (keyed by node id) and a context (`workspaceId`, `runId`, `stepId`, storage client, connections), and returns `{ output, handle }`. `handle` is one of the definition's `outgoing` handles; the engine follows only edges from it. Nodes that wait (Delay) are `sleep` entries in the registry instead: they provide `seconds(parameters)` and the interpreter does the waiting.
 3. **Test** in `apps/worker/src/nodes/<type>.test.ts` covering success, invalid input and a failure path.
 

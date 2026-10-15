@@ -14,6 +14,7 @@ alwaysApply: false
 - Group by domain: `workflow/`, `nodes/`, `runs/`, `storage/`, `api/`.
 - Schemas persisted in the database (workflow format, version snapshots, run events) are versioned. Breaking changes need a new version and a migration path for stored data; record the decision in `docs/adr/`.
 - Storage references use the shared `StorageRef` schema (`s3://bucket/key` plus size and content type), never a bare string.
+- Parameter schemas are also the editor's forms. Add `.meta()` hints (`title`, `description`, `widget`, `default`, `optionLabels`) rather than a second description of the form; keep defaults in `.meta({ default })`, never `.default()` (ADR-0017).
 - Every change here affects several apps: run the typecheck for the whole repo, not just this package.
 
 ```typescript

@@ -289,3 +289,14 @@ The API will be remote, so a request per applied edit is too chatty. `DraftAutos
 - `apps/web/AGENTS.md`: parameter forms come from `describeParameters`, never per-node components; issues are derived in the store on commit; severity rules live in `model/issues.ts`.
 - `.cursor/rules/worker-nodes.mdc` and `.cursor/rules/shared-contracts.mdc`: a definition has a `description`; parameter fields use `.meta()` for `title`, `description`, `widget`, `default` and `optionLabels`; pointers use `JsonPointer`; defaults never use `.default()`.
 - Notion roadmap, after merge and your confirmation: mark stage 3 done and record the unconnected-nodes decision.
+
+## Changes made while planning
+
+1. **Selects are native `<select>` elements** styled with tokens (`components/ui/select.tsx`), not Radix Select. Radix Select cannot be exercised in happy-dom, every select here has at most seven options, and there is no `checkbox`, `label` or `textarea` primitive beyond a plain styled textarea.
+2. **The field model drops numeric constraints** (`minLength`, `minimum`, ...). Zod validates them; the renderer never reads them. `minItems` is kept.
+3. **`invalid_pointer` is not reported for nodes the trigger cannot reach.** `unreachable` already explains them, and it avoids a second red error on a node the user has not connected yet.
+4. **Local drafts reset on undo and redo.** The store has `historyEpoch`, incremented by `undo` and `redo`; the details panel keys the name field and the parameter form by it, so the local draft never needs to sync from outside.
+5. **`ui.pulse`** (`{ nodeId, nonce }`) drives the one-off highlight. `ui.focus` is cleared after the canvas has moved, so it cannot drive the pulse.
+6. **Map rows are held in local state** until a key is valid and unique; a row's value is written to the document when the value widget changes. Rows without a value are not stored.
+7. **A failed publish or run opens the problems list** (no extra toast action).
+8. **Explicit Apply, no undo grouping, debounced autosave (2026-10-15).** The spec section 5 "Save model" and section 8 were added during implementation; `updateParameters` has no `field` property; there is no per-field undo grouping.
