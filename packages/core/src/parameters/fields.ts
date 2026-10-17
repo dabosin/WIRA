@@ -216,11 +216,13 @@ function describeUnion(
 }
 
 /** The value a new item, map entry or required property starts with. `undefined` means "left unset". */
-export function initialValue(field: ParameterField): JsonValue | undefined {
+export function initialValue(field: ParameterField, pointerSeed?: string): JsonValue | undefined {
   if (field.default !== undefined) return field.default;
   switch (field.kind) {
+    case 'pointer':
+      return pointerSeed;
     case 'object':
-      return initialParameters(field);
+      return initialParameters(field, pointerSeed);
     case 'union':
     case 'map':
       return {};
@@ -232,11 +234,13 @@ export function initialValue(field: ParameterField): JsonValue | undefined {
 }
 
 /** Parameters for a freshly added node: defaults, plus empty containers for required ones. */
-export function initialParameters(field: ParameterField): JsonObject {
+export function initialParameters(field: ParameterField, pointerSeed?: string): JsonObject {
   const result: JsonObject = {};
   if (field.kind !== 'object') return result;
   for (const property of field.properties) {
-    const value = property.required ? initialValue(property.field) : property.field.default;
+    const value = property.required
+      ? initialValue(property.field, pointerSeed)
+      : property.field.default;
     if (value !== undefined) result[property.key] = value;
   }
   return result;

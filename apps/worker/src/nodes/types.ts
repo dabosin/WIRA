@@ -5,6 +5,8 @@ export interface NodeContext {
   runId: string;
   stepId: string;
   triggerPayload: JsonObject;
+  /** Steps whose output the engine passes on; only Merge reads it. */
+  carried: string[];
 }
 
 export type NodeImplementation = (

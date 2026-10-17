@@ -3,6 +3,7 @@ import type {
   GraphIssue,
   PatchLayoutInput,
   PublishedVersionDetail,
+  RunSummaryPage,
   RunView,
   SaveDraftInput,
   StartRunRequest,
@@ -19,6 +20,7 @@ export interface WorkflowRepository {
   publish(id: string): Promise<PublishedVersionDetail>;
   startTestRun(id: string, input: StartRunRequest): Promise<RunView>;
   getRun(id: string): Promise<RunView>;
+  listRuns(workflowId: string, options?: { before?: string }): Promise<RunSummaryPage>;
 }
 
 export class DraftConflictError extends Error {

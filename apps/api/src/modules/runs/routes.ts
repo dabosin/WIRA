@@ -6,6 +6,8 @@ import {
   MAX_TRIGGER_PAYLOAD_BYTES,
   RunEventList,
   RunEventsQuery,
+  RunListQuery,
+  RunSummaryPage,
   RunView,
   StartRunRequest,
 } from '@wira/contracts';
@@ -60,6 +62,19 @@ export function runRoutes(service: RunService): FastifyPluginAsyncZod {
       '/runs/:id',
       { schema: { params: IdParams, response: { 200: RunView, 404: ErrorResponse } } },
       async (request) => service.get(request.principal, request.params.id),
+    );
+
+    app.get(
+      '/workflows/:id/runs',
+      {
+        schema: {
+          params: IdParams,
+          querystring: RunListQuery,
+          response: { 200: RunSummaryPage, 400: ErrorResponse, 404: ErrorResponse },
+        },
+      },
+      async (request) =>
+        service.listForWorkflow(request.principal, request.params.id, request.query),
     );
 
     app.get(

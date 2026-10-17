@@ -1,4 +1,4 @@
-import { ArrowLeft, Plus } from '@phosphor-icons/react';
+import { ArrowLeft, ClockCounterClockwise, Plus } from '@phosphor-icons/react';
 import { Link } from '@tanstack/react-router';
 import type { WorkflowDetail } from '@wira/contracts';
 import { Button } from '../../../components/ui/button';
@@ -8,11 +8,15 @@ import { PublishBadge } from './publish-badge';
 import { SaveStatusIndicator } from './save-status';
 import { useEditorStore } from './store/editor-store-context';
 import { usePaletteVisible } from './store/use-palette-visible';
+import { useRunsVisible } from './store/use-runs-visible';
 
 export function EditorHeader({ workflow }: { workflow: WorkflowDetail }) {
   const paletteVisible = usePaletteVisible();
   const openPalette = useEditorStore((state) => state.openPalette);
   const closePalette = useEditorStore((state) => state.closePalette);
+  const runsVisible = useRunsVisible();
+  const openRuns = useEditorStore((state) => state.openRuns);
+  const closeRuns = useEditorStore((state) => state.closeRuns);
 
   return (
     <div className="flex h-12 shrink-0 items-center gap-3 border-b border-stroke bg-surface-raised px-4">
@@ -31,6 +35,15 @@ export function EditorHeader({ workflow }: { workflow: WorkflowDetail }) {
         <SaveStatusIndicator />
         <PublishBadge workflow={workflow} />
         <ProblemsButton />
+        <Button
+          size="sm"
+          variant="secondary"
+          aria-pressed={runsVisible}
+          onClick={() => (runsVisible ? closeRuns() : openRuns())}
+        >
+          <ClockCounterClockwise className="size-4" aria-hidden="true" />
+          Runs
+        </Button>
         <HeaderActions workflowId={workflow.id} />
         <Button
           size="sm"

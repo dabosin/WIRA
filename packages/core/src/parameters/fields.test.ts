@@ -176,6 +176,27 @@ describe('initialParameters', () => {
     expect(initialValue(field.item)).toEqual({});
     expect(initialValue({ kind: 'pointer' })).toBeUndefined();
   });
+
+  it('seeds a pointer field with the given pointer and leaves other kinds alone', () => {
+    expect(initialValue({ kind: 'pointer' })).toBeUndefined();
+    expect(initialValue({ kind: 'pointer' }, '/trigger')).toBe('/trigger');
+    expect(initialValue({ kind: 'string' }, '/trigger')).toBeUndefined();
+  });
+
+  it('seeds required pointer properties of an object, not containers', () => {
+    const field: ParameterField = {
+      kind: 'object',
+      properties: [
+        { key: 'source', required: true, field: { kind: 'pointer' } },
+        { key: 'maybe', required: false, field: { kind: 'pointer' } },
+      ],
+    };
+    expect(initialParameters(field, '/trigger')).toEqual({ source: '/trigger' });
+    expect(initialParameters(fieldsOf(transformDefinition), '/trigger')).toEqual({ fields: {} });
+    expect(initialParameters(fieldsOf(conditionDefinition), '/trigger')).toEqual(
+      initialParameters(fieldsOf(conditionDefinition)),
+    );
+  });
 });
 
 describe('collectPointers', () => {

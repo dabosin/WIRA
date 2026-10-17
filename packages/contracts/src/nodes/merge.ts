@@ -1,8 +1,10 @@
 import { z } from 'zod';
+import { JsonObject } from '../json';
 import type { NodeDefinition } from './definition';
 
 export const MergeParameters = z.object({}).strict();
-export const MergeOutput = z.object({}).strict();
+/** The output of the step that ran on the branch, or `{}` when there is none. */
+export const MergeOutput = JsonObject;
 
 export const mergeDefinition: NodeDefinition = {
   type: 'merge',

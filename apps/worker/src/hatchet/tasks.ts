@@ -99,17 +99,24 @@ export function createWorkerTasks(
       const scope = { workspaceId: input.workspaceId, runId: input.runId };
       await ctx.spawnChild(startRun, scope, { key: 'start-run' });
 
-      const nodeInput = (node: WorkflowNode, inputs: JsonObject) => ({
+      const nodeInput = (node: WorkflowNode, inputs: JsonObject, carried: string[]) => ({
         ...scope,
         node,
         inputs,
+        carried,
         triggerPayload: input.triggerPayload,
       });
 
-      const runDelay = async (node: WorkflowNode, inputs: JsonObject): Promise<NodeResult> => {
+      const runDelay = async (
+        node: WorkflowNode,
+        inputs: JsonObject,
+        carried: string[],
+      ): Promise<NodeResult> => {
         const { stepId, seconds } = parseChild(
           StartDelayResult,
-          await ctx.spawnChild(startDelay, nodeInput(node, inputs), { key: `node:${node.id}` }),
+          await ctx.spawnChild(startDelay, nodeInput(node, inputs, carried), {
+            key: `node:${node.id}`,
+          }),
           node,
         );
         await ctx.sleepFor(`${seconds}s`);
@@ -122,15 +129,17 @@ export function createWorkerTasks(
       };
 
       const result = await executeGraph(input.graph, {
-        run: (node, inputs) =>
+        run: (node, inputs, { carried }) =>
           deps.registry.get(node.type, node.typeVersion)?.execution === 'sleep'
-            ? runDelay(node, inputs)
+            ? runDelay(node, inputs, carried)
             : ctx
-                .spawnChild(runNode, nodeInput(node, inputs), { key: `node:${node.id}` })
+                .spawnChild(runNode, nodeInput(node, inputs, carried), { key: `node:${node.id}` })
                 .then((result) => parseChild(NodeResult, result, node)),
         skip: async (node) => {
           await ctx.spawnChild(skipNode, { ...scope, node }, { key: `skip:${node.id}` });
         },
+        isUtility: (node) =>
+          deps.registry.get(node.type, node.typeVersion)?.definition.utility === true,
       });
 
       await ctx.spawnChild(

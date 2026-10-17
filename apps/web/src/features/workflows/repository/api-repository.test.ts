@@ -31,6 +31,15 @@ afterEach(() => {
 describe('createApiWorkflowRepository', () => {
   const repository = createApiWorkflowRepository();
 
+  it('lists runs with the page size and cursor', async () => {
+    const page = { items: [], nextCursor: null };
+    const fetchMock = stubFetch(() => Response.json(page));
+    expect(await repository.listRuns(id)).toEqual(page);
+    expect(fetchMock.mock.calls[0]?.[0]).toBe(`/api/workflows/${id}/runs?limit=20`);
+    await repository.listRuns(id, { before: 'abc' });
+    expect(fetchMock.mock.calls[1]?.[0]).toBe(`/api/workflows/${id}/runs?limit=20&before=abc`);
+  });
+
   it('reads a workflow', async () => {
     stubFetch(() => Response.json(detail));
     expect(await repository.get(id)).toEqual(detail);

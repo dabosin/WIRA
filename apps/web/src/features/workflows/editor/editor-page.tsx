@@ -9,12 +9,15 @@ import { WorkflowCanvas } from './canvas/workflow-canvas';
 import { DeleteNodeDialog } from './delete-node-dialog';
 import { NodeDetailsPanel } from './details/node-details-panel';
 import { EditorHeader } from './editor-header';
+import { RunWatcher } from './run-watcher';
+import { RunsPanel } from './runs/runs-panel';
 import { NodePalette } from './palette/node-palette';
 import { DraftAutosaverProvider } from './store/draft-autosaver-context';
 import type { EditorDeps } from './store/editor-store';
 import { EditorStoreProvider, useEditorStore } from './store/editor-store-context';
 import { useEditorShortcuts } from './store/editor-shortcuts';
 import { usePaletteVisible } from './store/use-palette-visible';
+import { useRunsVisible } from './store/use-runs-visible';
 
 export function EditorPage() {
   const { workflowId } = useParams({ from: '/workflows/$workflowId' });
@@ -106,15 +109,23 @@ function EditorWorkspace({ workflow }: { workflow: WorkflowDetail }) {
   useEditorShortcuts();
   const hasSelection = useEditorStore((state) => state.ui.selectedNodeId !== null);
   const paletteVisible = usePaletteVisible();
+  const runsVisible = useRunsVisible();
 
   return (
     <div className="flex h-full flex-col">
+      <RunWatcher />
       <EditorHeader workflow={workflow} />
       <div className="flex min-h-0 flex-1">
         <div className="min-w-0 flex-1">
           <WorkflowCanvas />
         </div>
-        {hasSelection ? <NodeDetailsPanel /> : paletteVisible ? <NodePalette /> : null}
+        {hasSelection ? (
+          <NodeDetailsPanel />
+        ) : runsVisible ? (
+          <RunsPanel workflowId={workflow.id} />
+        ) : paletteVisible ? (
+          <NodePalette />
+        ) : null}
       </div>
       <DeleteNodeDialog />
     </div>

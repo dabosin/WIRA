@@ -18,6 +18,11 @@ export interface NodeDefinition {
   outgoing: readonly OutputHandle[];
   parameters: z.ZodType<JsonObject>;
   output: z.ZodType<JsonObject>;
+  /**
+   * Nothing a later step should read: the editor skips it when picking a default step and the engine
+   * looks through it when a Merge works out which branch ran. Condition and Delay.
+   */
+  utility?: boolean;
 }
 
 const parameterSchemas = new WeakMap<NodeDefinition, JsonSchema>();

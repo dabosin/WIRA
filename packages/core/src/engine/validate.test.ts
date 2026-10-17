@@ -310,7 +310,7 @@ describe('parameter issues', () => {
   });
 });
 
-describe('invalid_pointer', () => {
+describe('pointers', () => {
   const transformReading = (id: string, pointer: string) => ({
     id,
     type: 'transform',
@@ -366,6 +366,55 @@ describe('invalid_pointer', () => {
         edges: [{ id: 'e1', source: 'trigger', target: 'lost' }],
       }),
     ).toEqual(['invalid_pointer']);
+  });
+
+  it('rejects a pointer at a branch step after the Merge, but not inside the branch', () => {
+    const branchStep = transformReading('left', '/check/x');
+    const edges = [
+      { id: 'e1', source: 'trigger', target: 'check' },
+      { id: 'e2', source: 'check', sourceHandle: 'true', target: 'left' },
+      { id: 'e3', source: 'check', sourceHandle: 'false', target: 'wait' },
+      { id: 'e4', source: 'left', target: 'merge' },
+      { id: 'e5', source: 'wait', target: 'merge' },
+      { id: 'e6', source: 'merge', target: 'after' },
+    ];
+    const after = (pointer: string) => transformReading('after', pointer);
+    const inside = transformReading('inner', '/left/x');
+
+    expect(
+      issuesFor({ nodes: [trigger, condition, branchStep, delay, merge, after('/left/x')], edges }),
+    ).toEqual([
+      expect.objectContaining({
+        code: 'pointer_may_not_run',
+        nodeId: 'after',
+        path: ['fields', 'a'],
+      }),
+    ]);
+    expect(
+      codes({ nodes: [trigger, condition, branchStep, delay, merge, after('/merge/x')], edges }),
+    ).toEqual([]);
+    expect(
+      codes({
+        nodes: [trigger, condition, branchStep, delay, merge, inside, after('/check/x')],
+        edges: [...edges, { id: 'e7', source: 'left', target: 'inner' }],
+      }),
+    ).toEqual([]);
+  });
+
+  it('accepts pointers at parallel branches that no Condition separates', () => {
+    const join = transformReading('join', '/name/first');
+    expect(
+      codes({
+        nodes: [trigger, name, { ...name, id: 'contact' }, merge, join],
+        edges: [
+          { id: 'e1', source: 'trigger', target: 'name' },
+          { id: 'e2', source: 'trigger', target: 'contact' },
+          { id: 'e3', source: 'name', target: 'merge' },
+          { id: 'e4', source: 'contact', target: 'merge' },
+          { id: 'e5', source: 'merge', target: 'join' },
+        ],
+      }),
+    ).toEqual([]);
   });
 
   it('leaves nodes the trigger cannot reach to the unreachable issue', () => {

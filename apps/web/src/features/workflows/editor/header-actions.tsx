@@ -2,13 +2,13 @@ import { Play, UploadSimple } from '@phosphor-icons/react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { Button } from '../../../components/ui/button';
-import { workflowKeys } from '../repository/queries';
+import { runListKey, workflowKeys } from '../repository/queries';
 import { useWorkflowRepository } from '../repository/repository-context';
 import { InvalidGraphApiError } from '../repository/workflow-repository';
 import { showActionError, type HeaderAction } from './action-errors';
 import { showRunToast } from './run-toast';
 import { useDraftAutosaver, useSaveStatus } from './store/draft-autosaver-context';
-import { useEditorStoreApi } from './store/editor-store-context';
+import { useEditorStore, useEditorStoreApi } from './store/editor-store-context';
 
 export function HeaderActions({ workflowId }: { workflowId: string }) {
   const repository = useWorkflowRepository();
@@ -16,6 +16,7 @@ export function HeaderActions({ workflowId }: { workflowId: string }) {
   const saver = useDraftAutosaver();
   const conflict = useSaveStatus() === 'conflict';
   const store = useEditorStoreApi();
+  const runInProgress = useEditorStore((state) => state.ui.activeRunId !== null);
 
   function reportFailure(action: HeaderAction, error: unknown) {
     showActionError(action, error, store.getState().document);
@@ -40,7 +41,11 @@ export function HeaderActions({ workflowId }: { workflowId: string }) {
       await saver.flush();
       return repository.startTestRun(workflowId, { triggerPayload: {} });
     },
-    onSuccess: (started) => showRunToast(started.id),
+    onSuccess: (started) => {
+      store.getState().setActiveRun(started.id);
+      showRunToast(started.id);
+      void queryClient.invalidateQueries({ queryKey: runListKey(workflowId) });
+    },
     onError: (error) => reportFailure('run', error),
   });
 
@@ -58,7 +63,7 @@ export function HeaderActions({ workflowId }: { workflowId: string }) {
       <Button
         size="sm"
         variant="secondary"
-        disabled={conflict || run.isPending}
+        disabled={conflict || run.isPending || runInProgress}
         onClick={() => run.mutate()}
       >
         <Play className="size-4" aria-hidden="true" />

@@ -1,6 +1,12 @@
 import { hasZodFastifySchemaValidationErrors } from '@fastify/type-provider-zod';
 import type { ErrorResponse, InvalidGraphResponse } from '@wira/contracts';
-import { ConflictError, InvalidGraphError, LaunchError, NotFoundError } from '@wira/core';
+import {
+  ConflictError,
+  InvalidGraphError,
+  InvalidInputError,
+  LaunchError,
+  NotFoundError,
+} from '@wira/core';
 import type { FastifyInstance } from 'fastify';
 
 export function registerErrorHandler(app: FastifyInstance): void {
@@ -17,6 +23,11 @@ export function registerErrorHandler(app: FastifyInstance): void {
     if (error instanceof NotFoundError) {
       const body: ErrorResponse = { statusCode: 404, error: 'Not Found', message: error.message };
       return reply.code(404).send(body);
+    }
+
+    if (error instanceof InvalidInputError) {
+      const body: ErrorResponse = { statusCode: 400, error: 'Bad Request', message: error.message };
+      return reply.code(400).send(body);
     }
 
     if (error instanceof ConflictError) {

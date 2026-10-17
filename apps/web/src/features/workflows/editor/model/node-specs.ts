@@ -37,6 +37,10 @@ export function latestDefinition(type: string): NodeDefinition | undefined {
     );
 }
 
+export function isUtilityNode(node: WorkflowNode): boolean {
+  return findDefinition(node.type, node.typeVersion)?.utility === true;
+}
+
 export function nodeLabel(node: WorkflowNode): string {
   return node.name ?? findDefinition(node.type, node.typeVersion)?.displayName ?? node.type;
 }

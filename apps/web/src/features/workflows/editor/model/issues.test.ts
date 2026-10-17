@@ -24,6 +24,16 @@ describe('severityOf', () => {
   });
 });
 
+describe('pointer_may_not_run', () => {
+  it('is an error on the field', () => {
+    expect(severityOf('pointer_may_not_run')).toBe('error');
+    expect(isParameterIssue({ code: 'pointer_may_not_run', message: '' })).toBe(true);
+    expect(fieldMessage({ code: 'pointer_may_not_run', message: '' })).toBe(
+      'Points at a step that may not have run',
+    );
+  });
+});
+
 describe('editorIssues', () => {
   it('describes a missing parameter with the node and field names', () => {
     const [issue] = editorIssues(

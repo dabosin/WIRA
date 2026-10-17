@@ -26,6 +26,7 @@ export const DelayOutput = z.object({}).strict();
 
 export const delayDefinition: NodeDefinition = {
   type: 'delay',
+  utility: true,
   version: 1,
   kind: 'action',
   displayName: 'Delay',

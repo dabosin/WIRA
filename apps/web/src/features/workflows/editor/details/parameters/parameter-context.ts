@@ -1,12 +1,14 @@
 import { pathKey, type FieldPath } from '@wira/core';
 import { createContext, useContext, useEffect } from 'react';
-import type { AncestorOption } from '../../model/ancestors';
 import type { EditorIssue } from '../../model/issues';
+import type { StepOption } from '../../model/steps';
 
 export interface ParameterContextValue {
   nodeId: string;
-  /** Nodes upstream of this one in the applied document: what a pointer may refer to. */
-  ancestors: AncestorOption[];
+  /** Steps that have run whenever this node runs: what a pointer may refer to. */
+  steps: StepOption[];
+  /** `/<stepId>` of the nearest earlier step; what a new pointer field starts with. */
+  defaultPointer: string | undefined;
   /** The draft's issues for this node that have a path. */
   issues: EditorIssue[];
   /** Writes `value` at `path` of the draft parameters; `undefined` removes the key. */

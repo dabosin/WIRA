@@ -42,6 +42,13 @@ describe('EditorPage', () => {
     expect(await screen.findByText('Saved')).toBeTruthy();
   });
 
+  it('opens the details panel of a node that was just added', async () => {
+    await openEditor();
+    fireEvent.click(paletteItem(/^Delay/));
+    expect(await screen.findByRole('complementary', { name: 'Node details' })).toBeTruthy();
+    expect(screen.queryByRole('complementary', { name: 'Node palette' })).toBeNull();
+  });
+
   it('deletes a node after confirmation', async () => {
     const { repository, created } = await openEditor();
     fireEvent.click(paletteItem(/^Merge/));
@@ -150,6 +157,7 @@ describe('EditorPage', () => {
     fireEvent.click(paletteItem(/^Delay/));
     expect((await screen.findByRole('alert')).textContent).toContain("Couldn't save");
 
+    fireEvent.click(screen.getByRole('button', { name: 'Nodes' }));
     fireEvent.click(paletteItem(/^Merge/));
     await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
     expect(await screen.findByText('Saved')).toBeTruthy();
@@ -168,6 +176,7 @@ describe('EditorPage', () => {
     fireEvent.click(paletteItem(/^Delay/));
 
     expect((await screen.findByRole('alert')).textContent).toContain('Changed elsewhere');
+    fireEvent.click(screen.getByRole('button', { name: 'Nodes' }));
     fireEvent.click(paletteItem(/^Merge/));
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(saveDraft).toHaveBeenCalledTimes(1);

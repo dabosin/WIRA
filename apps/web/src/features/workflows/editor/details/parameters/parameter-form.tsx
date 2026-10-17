@@ -1,10 +1,11 @@
 import type { JsonObject, WorkflowNode } from '@wira/contracts';
 import type { FieldPath, ParameterField } from '@wira/core';
 import { useMemo } from 'react';
-import { ancestorsOf } from '../../model/ancestors';
 import { applyCommand } from '../../model/commands';
 import { editorIssues } from '../../model/issues';
+import { defaultStep, pickableSteps } from '../../model/steps';
 import { useEditorStore } from '../../store/editor-store-context';
+import { encodePointer } from './codecs';
 import { FieldIssues, PropertyList } from './fields';
 import { ParameterContext, type ParameterContextValue } from './parameter-context';
 
@@ -23,7 +24,11 @@ export function ParameterForm({
   setBlocking: (key: string, blocking: boolean) => void;
 }) {
   const document = useEditorStore((state) => state.document);
-  const ancestors = useMemo(() => ancestorsOf(document, node.id), [document, node.id]);
+  const steps = useMemo(() => pickableSteps(document, node.id), [document, node.id]);
+  const defaultPointer = useMemo(() => {
+    const step = defaultStep(document, node.id);
+    return step === undefined ? undefined : encodePointer(step, '');
+  }, [document, node.id]);
   // The issues the draft would have once applied, so problems show before Apply.
   const issues = useMemo(() => {
     const preview = applyCommand(document, {
@@ -37,12 +42,12 @@ export function ParameterForm({
   }, [document, draft, node.id]);
 
   const context = useMemo<ParameterContextValue>(
-    () => ({ nodeId: node.id, ancestors, issues, change: onChange, setBlocking }),
-    [ancestors, issues, node.id, onChange, setBlocking],
+    () => ({ nodeId: node.id, steps, defaultPointer, issues, change: onChange, setBlocking }),
+    [steps, defaultPointer, issues, node.id, onChange, setBlocking],
   );
 
   if (field.kind !== 'object' || field.properties.length === 0) {
-    return <p className="text-sm text-label-secondary">No settings</p>;
+    return null;
   }
 
   return (

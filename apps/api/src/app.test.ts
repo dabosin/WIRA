@@ -212,6 +212,38 @@ function fakeRunRepo(workflowRepo: FakeWorkflowRepo): RunRepo & {
     },
     findRun: async (wsId, runId) =>
       runRows.find((row) => row.workspaceId === wsId && row.id === runId),
+    listForWorkflow: async (wsId, workflowId, options) => {
+      const versionById = new Map(
+        workflowRepo.versionRows
+          .filter((row) => row.workspaceId === wsId && row.workflowId === workflowId)
+          .map((row) => [row.id, row]),
+      );
+      return runRows
+        .filter((row) => row.workspaceId === wsId && versionById.has(row.workflowVersionId))
+        .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime() || b.id.localeCompare(a.id))
+        .filter(
+          (row) =>
+            !options.before ||
+            row.createdAt.getTime() < options.before.createdAt.getTime() ||
+            (row.createdAt.getTime() === options.before.createdAt.getTime() &&
+              row.id < options.before.id),
+        )
+        .slice(0, options.limit)
+        .map((row) => {
+          const version = versionById.get(row.workflowVersionId)!;
+          return {
+            id: row.id,
+            workflowVersionId: row.workflowVersionId,
+            versionKind: version.kind,
+            version: version.version,
+            status: row.status,
+            error: row.error,
+            startedAt: row.startedAt,
+            finishedAt: row.finishedAt,
+            createdAt: row.createdAt,
+          };
+        });
+    },
     listSteps: async () => [],
     listRunEvents: async (wsId, runId, afterSeq) =>
       eventRows
@@ -512,42 +544,42 @@ describe('workflows API', () => {
   });
 });
 
+const publishedVersionId = '00000000-0000-4000-8000-000000000010';
+const publishedWorkflowId = '00000000-0000-4000-8000-000000000011';
+
+function workflowRepoWithPublishedVersion(): FakeWorkflowRepo {
+  return fakeWorkflowRepo(
+    [
+      {
+        id: publishedWorkflowId,
+        workspaceId,
+        name: 'Published',
+        draftGraph: fanOutJoin,
+        draftLayout: { positions: {} },
+        draftRevision: 0,
+        latestVersion: 1,
+        createdAt: timestamp,
+        updatedAt: timestamp,
+      },
+    ],
+    [
+      {
+        id: publishedVersionId,
+        workspaceId,
+        workflowId: publishedWorkflowId,
+        kind: 'published',
+        version: 1,
+        graph: fanOutJoin,
+        layout: { positions: {} },
+        publishedAt: timestamp,
+        createdAt: timestamp,
+        updatedAt: timestamp,
+      },
+    ],
+  );
+}
+
 describe('runs API', () => {
-  const publishedVersionId = '00000000-0000-4000-8000-000000000010';
-
-  function workflowRepoWithPublishedVersion(): FakeWorkflowRepo {
-    const workflowId = '00000000-0000-4000-8000-000000000011';
-    return fakeWorkflowRepo(
-      [
-        {
-          id: workflowId,
-          workspaceId,
-          name: 'Published',
-          draftGraph: fanOutJoin,
-          draftLayout: { positions: {} },
-          draftRevision: 0,
-          latestVersion: 1,
-          createdAt: timestamp,
-          updatedAt: timestamp,
-        },
-      ],
-      [
-        {
-          id: publishedVersionId,
-          workspaceId,
-          workflowId,
-          kind: 'published',
-          version: 1,
-          graph: fanOutJoin,
-          layout: { positions: {} },
-          publishedAt: timestamp,
-          createdAt: timestamp,
-          updatedAt: timestamp,
-        },
-      ],
-    );
-  }
-
   it('starts a run against a published version', async () => {
     const launcher = fakeLauncher();
     app = appWith([localWorkspace], workflowRepoWithPublishedVersion(), { runLauncher: launcher });
@@ -842,5 +874,84 @@ describe('test runs API', () => {
 
     expect(response.statusCode).toBe(413);
     expect(typeof (response.json() as { message?: unknown }).message).toBe('string');
+  });
+});
+
+describe('GET /workflows/:id/runs', () => {
+  const workflowId = publishedWorkflowId;
+  const versionId = publishedVersionId;
+
+  function setup(count: number) {
+    const workflowRepo = workflowRepoWithPublishedVersion();
+    const runRepo = fakeRunRepo(workflowRepo);
+    for (let index = 0; index < count; index += 1) {
+      runRepo.runRows.push({
+        id: `00000000-0000-4000-8000-0000000001${String(index).padStart(2, '0')}`,
+        workspaceId,
+        workflowVersionId: versionId,
+        status: 'succeeded',
+        triggerPayload: {},
+        hatchetRunId: null,
+        error: null,
+        lastEventSeq: 0,
+        startedAt: null,
+        finishedAt: null,
+        createdAt: new Date(timestamp.getTime() + index * 1000),
+        updatedAt: timestamp,
+      });
+    }
+    return appWith([localWorkspace], workflowRepo, { runRepo });
+  }
+
+  it('returns the newest runs with a cursor and walks to the end', async () => {
+    app = setup(3);
+    const first = await app.inject({ method: 'GET', url: `/workflows/${workflowId}/runs?limit=2` });
+    expect(first.statusCode).toBe(200);
+    const page = first.json();
+    expect(page.items.map((item: { id: string }) => item.id.slice(-3))).toEqual(['102', '101']);
+    expect(page.items[0]).toMatchObject({
+      versionKind: 'published',
+      version: 1,
+      status: 'succeeded',
+    });
+    expect(page.items[0]).not.toHaveProperty('triggerPayload');
+    expect(page.nextCursor).toEqual(expect.any(String));
+
+    const second = await app.inject({
+      method: 'GET',
+      url: `/workflows/${workflowId}/runs?limit=2&before=${page.nextCursor}`,
+    });
+    expect(second.json().items.map((item: { id: string }) => item.id.slice(-3))).toEqual(['100']);
+    expect(second.json().nextCursor).toBeNull();
+  });
+
+  it('returns 404 for an unknown workflow', async () => {
+    app = setup(0);
+    const response = await app.inject({
+      method: 'GET',
+      url: '/workflows/00000000-0000-4000-8000-000000000099/runs',
+    });
+    expect(response.statusCode).toBe(404);
+  });
+
+  it('rejects a cursor that cannot be decoded and an out-of-range limit', async () => {
+    app = setup(1);
+    expect(
+      (await app.inject({ method: 'GET', url: `/workflows/${workflowId}/runs?before=garbage` }))
+        .statusCode,
+    ).toBe(400);
+    expect(
+      (await app.inject({ method: 'GET', url: `/workflows/${workflowId}/runs?limit=51` }))
+        .statusCode,
+    ).toBe(400);
+  });
+
+  it('does not list runs of a workflow in another workspace', async () => {
+    app = setup(1);
+    // The principal's workspace owns the workflow; ask as a workspace that does not.
+    const other = appWith([localWorkspace, otherWorkspace], emptyWorkflowRepo());
+    const response = await other.inject({ method: 'GET', url: `/workflows/${workflowId}/runs` });
+    expect(response.statusCode).toBe(404);
+    await other.close();
   });
 });

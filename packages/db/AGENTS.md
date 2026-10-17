@@ -13,3 +13,4 @@ Drizzle schema, migrations, seed and queries. The only package that talks to Pos
 - `insertSkippedStep` records a node the engine skipped; it is idempotent through the unique `(run_id, node_id)` index and returns `undefined` when the row already exists.
 - Integration tests (`*.int.test.ts`) need `docker compose up -d` and run with `pnpm test:integration`.
 - `@wira/db/testing` (`src/testing.ts`) is for integration tests only; it is deliberately not exported from `src/index.ts`.
+- `listRunsForWorkflow` orders and compares on `created_at` truncated to milliseconds and never selects `trigger_payload`; keep both when changing it.

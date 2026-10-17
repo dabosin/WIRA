@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { JsonObject } from '@wira/contracts';
 import { setAtPath, type FieldPath, type ParameterField } from '@wira/core';
 import { useCallback, useEffect, useState } from 'react';
@@ -8,6 +8,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { doc, edge, node } from '../model/test-fixtures';
 import type { EditorStore } from '../store/editor-store';
 import { EditorStoreProvider, useEditorStoreApi } from '../store/editor-store-context';
+import { getNodePresentation } from '../catalog';
 import { NodeDetailsPanel } from './node-details-panel';
 import { FieldView } from './parameters/fields';
 import { ParameterContext } from './parameters/parameter-context';
@@ -116,12 +117,42 @@ describe('NodeDetailsPanel', () => {
     expect(stored('wait')).not.toHaveProperty('name');
   });
 
-  it('says there are no settings for a node without parameters', () => {
+  it('shows only the name and the Apply row for a node without parameters', () => {
     renderPanel(
       doc([node('trigger', 'manual-trigger'), node('join', 'merge')], [edge('trigger', 'join')]),
       'join',
     );
-    expect(screen.getByText('No settings')).toBeTruthy();
+    expect(screen.queryByText('No settings')).toBeNull();
+    expect(screen.getByLabelText('Name')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Apply' })).toBeTruthy();
+  });
+
+  it('does not show the node type or id rows', () => {
+    renderPanel(delayGraph(), 'wait');
+    expect(screen.queryByText('ID')).toBeNull();
+    expect(screen.queryByText('wait')).toBeNull();
+    expect(screen.queryByText('Type')).toBeNull();
+  });
+
+  it('shows the node type under a custom name only', () => {
+    const { stored } = renderPanel(delayGraph(), 'wait');
+    const header = screen.getByRole('heading', { name: 'Delay' }).parentElement as HTMLElement;
+    expect(within(header).queryByText('Delay', { selector: 'p' })).toBeNull();
+
+    change('Name', 'Cool down');
+    apply();
+    expect(stored('wait')?.name).toBe('Cool down');
+    const named = screen.getByRole('heading', { name: 'Cool down' }).parentElement as HTMLElement;
+    expect(within(named).getByText('Delay', { selector: 'p' })).toBeTruthy();
+  });
+
+  it('puts the description before the name field', () => {
+    renderPanel(delayGraph(), 'wait');
+    const description = screen.getByText(getNodePresentation('delay').description);
+    const name = screen.getByLabelText('Name');
+    expect(
+      description.compareDocumentPosition(name) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
   });
 
   it('shows the parameters of an unknown node type read-only, without Apply', () => {
@@ -351,10 +382,10 @@ describe('Transform form', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Add field' }));
     change('Fields name 1', 'email');
-    // Nothing is in the draft until the row has a value.
-    expect(applyButton().disabled).toBe(true);
+    // Naming the row seeds its source with the default step, so there is something to apply.
+    expect((screen.getByLabelText('email value') as HTMLSelectElement).value).toBe('trigger');
+    expect(applyButton().disabled).toBe(false);
 
-    change('email value', 'trigger');
     apply();
     expect(parameters('pick')).toEqual({ fields: { email: '/trigger' } });
 
@@ -391,7 +422,7 @@ describe('Transform form', () => {
     change('Fields name 2', 'phone');
     expect(applyButton().disabled).toBe(false);
     apply();
-    expect(parameters('pick')).toEqual({ fields: { email: '/trigger' } });
+    expect(parameters('pick')).toEqual({ fields: { email: '/trigger', phone: '/trigger' } });
   });
 
   it('keeps the first row when a row with the same name is removed', () => {
@@ -509,6 +540,73 @@ describe('Transform form', () => {
   });
 });
 
+describe('Step picker and default step', () => {
+  it('offers only steps that always run before the node', () => {
+    renderPanel(
+      doc(
+        [
+          node('trigger', 'manual-trigger'),
+          node('check', 'condition'),
+          { ...node('a', 'transform'), name: 'Transform A' },
+          node('wait', 'delay'),
+          node('merge', 'merge'),
+          { ...node('pick', 'transform'), parameters: { fields: { email: '/trigger/email' } } },
+        ],
+        [
+          edge('trigger', 'check'),
+          edge('check', 'a', 'true'),
+          edge('check', 'wait', 'false'),
+          edge('a', 'merge'),
+          edge('wait', 'merge'),
+          edge('merge', 'pick'),
+        ],
+      ),
+      'pick',
+    );
+    const options = within(screen.getByLabelText('email value')).getAllByRole('option');
+    expect(options.map((option) => option.textContent)).toEqual([
+      'Manual trigger',
+      'Condition',
+      'Merge',
+    ]);
+  });
+
+  it('starts a new Transform entry at the default step once it is named', () => {
+    const { getStore } = renderPanel(
+      doc(
+        [
+          node('trigger', 'manual-trigger'),
+          { ...node('pick', 'transform'), parameters: { fields: {} } },
+        ],
+        [edge('trigger', 'pick')],
+      ),
+      'pick',
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Add field' }));
+    change('Fields name 1', 'email');
+    expect((screen.getByLabelText('email value') as HTMLSelectElement).value).toBe('trigger');
+    apply();
+    expect(
+      getStore()
+        .getState()
+        .document.graph.nodes.find((item) => item.id === 'pick')?.parameters,
+    ).toEqual({ fields: { email: '/trigger' } });
+  });
+
+  it('starts a new Condition rule at the default step once it has an operator', () => {
+    renderPanel(
+      doc(
+        [node('trigger', 'manual-trigger'), node('check', 'condition')],
+        [edge('trigger', 'check')],
+      ),
+      'check',
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Add Rule' }));
+    change('Operator', 'exists');
+    expect((screen.getByLabelText('Field') as HTMLSelectElement).value).toBe('trigger');
+  });
+});
+
 describe('Condition form', () => {
   it('builds a rule step by step and keeps the pointer when the operator changes', () => {
     const { parameters } = renderPanel(conditionGraph(), 'check');
@@ -520,7 +618,10 @@ describe('Condition form', () => {
 
     change('Operator', 'equals');
     apply();
-    expect(parameters('check')).toEqual({ combinator: 'all', rules: [{ operator: 'equals' }] });
+    expect(parameters('check')).toEqual({
+      combinator: 'all',
+      rules: [{ operator: 'equals', pointer: '/trigger' }],
+    });
 
     change('Field', 'trigger');
     change('Value', '18');
@@ -637,8 +738,8 @@ describe('Condition rules as a union and an array', () => {
     expect(parameters('check')).toEqual({
       combinator: 'all',
       rules: [
-        { operator: 'equals', value: 1 },
-        { operator: 'equals', value: 3 },
+        { operator: 'equals', pointer: '/trigger', value: 1 },
+        { operator: 'equals', pointer: '/trigger', value: 3 },
       ],
     });
   });
@@ -773,7 +874,8 @@ function FieldHarness({
     <ParameterContext.Provider
       value={{
         nodeId: 'n',
-        ancestors: [],
+        steps: [],
+        defaultPointer: undefined,
         issues: [],
         change: (path: FieldPath, value: unknown) => {
           const next = setAtPath(draft, path, value);

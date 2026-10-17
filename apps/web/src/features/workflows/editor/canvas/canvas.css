@@ -49,6 +49,11 @@
   animation: node-pulse 1s ease-out 1;
 }
 
+.workflow-canvas .node-running {
+  pointer-events: none;
+  animation: node-pulse 1s ease-out infinite;
+}
+
 .workflow-canvas .invalid-edge-marker {
   position: absolute;
 }

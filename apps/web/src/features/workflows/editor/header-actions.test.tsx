@@ -138,6 +138,28 @@ describe('header actions', () => {
     expect(await screen.findByText("Couldn't start the run. Is the worker running?")).toBeTruthy();
   });
 
+  it('keeps Run disabled until the test run finishes', async () => {
+    const { repository } = await openEditor();
+    const real = repository.getRun.bind(repository);
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    vi.spyOn(repository, 'getRun').mockImplementation(async (id) => {
+      await gate;
+      return real(id);
+    });
+
+    fireEvent.click(button('Run'));
+
+    await waitFor(() => expect(screen.getByText('Running…')).toBeTruthy());
+    expect(button('Run').disabled).toBe(true);
+
+    release();
+
+    await waitFor(() => expect(button('Run').disabled).toBe(false));
+  });
+
   it('disables Publish and Run after a conflict', async () => {
     const { repository, created } = await openEditor();
     repository.saveFromElsewhere(created.id, created.draftGraph);

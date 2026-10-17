@@ -1,4 +1,10 @@
-import { queryOptions, useMutation, useQueryClient, type QueryClient } from '@tanstack/react-query';
+import {
+  infiniteQueryOptions,
+  queryOptions,
+  useMutation,
+  useQueryClient,
+  type QueryClient,
+} from '@tanstack/react-query';
 import type { WorkflowDetail } from '@wira/contracts';
 import { newWorkflowDocument } from '../editor/model/new-workflow';
 import { useWorkflowRepository } from './repository-context';
@@ -56,10 +62,32 @@ export function runQuery(repository: WorkflowRepository, id: string) {
   return queryOptions({
     queryKey: ['runs', id] as const,
     queryFn: () => repository.getRun(id),
+    // The toast and the canvas watcher subscribe together. Without this, the second
+    // subscriber treats the just-fetched run as stale and refetches immediately.
+    staleTime: RUN_POLL_INTERVAL_MS,
     refetchInterval: (query) => {
       if (query.state.status === 'error') return false;
       const status = query.state.data?.status;
       return status === 'succeeded' || status === 'failed' ? false : RUN_POLL_INTERVAL_MS;
+    },
+  });
+}
+
+export const runListKey = (workflowId: string) => ['workflows', workflowId, 'runs'] as const;
+
+export function runListQuery(repository: WorkflowRepository, workflowId: string) {
+  return infiniteQueryOptions({
+    queryKey: runListKey(workflowId),
+    initialPageParam: undefined as string | undefined,
+    queryFn: ({ pageParam }) =>
+      repository.listRuns(workflowId, pageParam === undefined ? undefined : { before: pageParam }),
+    getNextPageParam: (last) => last.nextCursor ?? undefined,
+    refetchInterval: (query) => {
+      if (query.state.status === 'error') return false;
+      const unfinished = query.state.data?.pages.some((page) =>
+        page.items.some((run) => run.status === 'queued' || run.status === 'running'),
+      );
+      return unfinished ? RUN_POLL_INTERVAL_MS : false;
     },
   });
 }

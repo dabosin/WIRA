@@ -1,6 +1,7 @@
 import {
   InvalidGraphResponse,
   PublishedVersionDetail,
+  RunSummaryPage,
   RunView,
   WorkflowDetail,
   WorkflowList,
@@ -11,6 +12,8 @@ import {
   InvalidGraphApiError,
   type WorkflowRepository,
 } from './workflow-repository';
+
+const RUNS_PAGE_SIZE = 20;
 
 async function withGraphIssues<T>(request: () => Promise<T>): Promise<T> {
   try {
@@ -62,5 +65,11 @@ export function createApiWorkflowRepository(): WorkflowRepository {
       withGraphIssues(() => requestJson('POST', `/workflows/${id}/test-runs`, RunView, input)),
 
     getRun: (id) => requestJson('GET', `/runs/${id}`, RunView),
+
+    listRuns: (workflowId, options) => {
+      const query = new URLSearchParams({ limit: String(RUNS_PAGE_SIZE) });
+      if (options?.before !== undefined) query.set('before', options.before);
+      return requestJson('GET', `/workflows/${workflowId}/runs?${query}`, RunSummaryPage);
+    },
   };
 }

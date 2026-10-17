@@ -70,7 +70,10 @@ function NodeDetails({ node }: { node: WorkflowNode }) {
         <span className="flex size-8 shrink-0 items-center justify-center rounded-control bg-accent-muted text-accent">
           <Icon className="size-4" aria-hidden="true" />
         </span>
-        <h2 className="min-w-0 flex-1 truncate text-sm font-semibold">{node.name ?? label}</h2>
+        <div className="min-w-0 flex-1">
+          <h2 className="truncate text-sm font-semibold">{node.name ?? label}</h2>
+          {node.name ? <p className="truncate text-xs text-label-secondary">{label}</p> : null}
+        </div>
         <Button
           variant="ghost"
           size="icon"
@@ -98,13 +101,6 @@ function NodeDetails({ node }: { node: WorkflowNode }) {
           </div>
         </>
       )}
-
-      <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs">
-        <dt className="text-label-tertiary">Type</dt>
-        <dd className="font-mono">{node.type}</dd>
-        <dt className="text-label-tertiary">ID</dt>
-        <dd className="truncate font-mono">{node.id}</dd>
-      </dl>
     </aside>
   );
 }
@@ -119,7 +115,7 @@ function NodeForm({
   node: WorkflowNode;
   definition: NodeDefinition;
   placeholder: string;
-  /** Shown between the name and the parameters. */
+  /** Shown above the name: the description and the node's problems. */
   children: ReactNode;
 }) {
   const dispatch = useEditorStore((state) => state.dispatch);
@@ -171,6 +167,8 @@ function NodeForm({
 
   return (
     <form onSubmit={apply} className="flex flex-col gap-4">
+      {children}
+
       <div className="flex flex-col gap-1.5">
         <label htmlFor={nameId} className="text-xs font-semibold text-label-secondary">
           Name
@@ -182,8 +180,6 @@ function NodeForm({
           onChange={(event) => setName(event.target.value)}
         />
       </div>
-
-      {children}
 
       <ParametersSection
         key={revision}

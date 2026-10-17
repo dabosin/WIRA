@@ -36,6 +36,7 @@ function delayInput(parameters: JsonObject, type = 'delay'): RunNodeInput {
     node: { id: 'wait', type, typeVersion: 1, parameters },
     inputs: {},
     triggerPayload: {},
+    carried: [],
   };
 }
 

@@ -6,9 +6,16 @@ import type {
   WorkflowNode,
 } from '@wira/contracts';
 
+export interface NodeRunContext {
+  /** The steps whose output a Merge passes on: one per active branch (see `carriedBy`). */
+  carried: string[];
+}
+
 export interface GraphCallbacks {
-  run(node: WorkflowNode, inputs: JsonObject): Promise<NodeResult>;
+  run(node: WorkflowNode, inputs: JsonObject, context: NodeRunContext): Promise<NodeResult>;
   skip(node: WorkflowNode): Promise<void>;
+  /** Nodes that hold nothing a later step should read (Condition, Delay). Default: none. */
+  isUtility?(node: WorkflowNode): boolean;
 }
 
 export interface GraphRunSuccess {
@@ -59,6 +66,28 @@ export async function executeGraph(
     return inputs;
   }
 
+  /** Walks back from every active edge into `nodeId` to the step whose output the branch ends with. */
+  function carriedBy(nodeId: string): string[] {
+    const carried: string[] = [];
+    for (const edge of incoming.get(nodeId) ?? []) {
+      if (!isActive(edge)) continue;
+      let current: string | undefined = edge.source;
+      const seen = new Set<string>();
+      while (current !== undefined && !seen.has(current)) {
+        seen.add(current);
+        const result = results.get(current);
+        const step = nodes.get(current);
+        if (!result || !step || result.handle !== null) break;
+        if (!callbacks.isUtility?.(step)) {
+          if (!carried.includes(current)) carried.push(current);
+          break;
+        }
+        current = (incoming.get(current) ?? []).find(isActive)?.source;
+      }
+    }
+    return carried;
+  }
+
   function settle(nodeId: string): Promise<Settled> {
     const existing = settled.get(nodeId);
     if (existing) return existing;
@@ -80,7 +109,10 @@ export async function executeGraph(
       }
 
       try {
-        results.set(nodeId, await callbacks.run(node, ancestorOutputs(nodeId)));
+        results.set(
+          nodeId,
+          await callbacks.run(node, ancestorOutputs(nodeId), { carried: carriedBy(nodeId) }),
+        );
         return 'succeeded';
       } catch {
         return 'failed';

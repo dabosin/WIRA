@@ -16,6 +16,7 @@ export function WorkflowNode({ id, data, selected }: NodeProps<WorkflowFlowNode>
   const pulse = useEditorStore((state) =>
     state.ui.pulse?.nodeId === id ? state.ui.pulse.nonce : 0,
   );
+  const running = useEditorStore((state) => state.ui.runningNodeIds.includes(id));
   const spec = getNodeSpec(data.nodeType);
   const label = data.name ?? getNodePresentation(data.nodeType).label;
   const count = data.issueCount ?? 1;
@@ -47,6 +48,14 @@ export function WorkflowNode({ id, data, selected }: NodeProps<WorkflowFlowNode>
         selected={selected}
         issueLevel={data.issueLevel}
       />
+
+      {running ? (
+        <span
+          data-running=""
+          aria-hidden="true"
+          className="node-running absolute inset-0 rounded-card"
+        />
+      ) : null}
 
       {pulse > 0 ? (
         // The key restarts the animation for every new request on the same node.

@@ -1,0 +1,1 @@
+CREATE INDEX "runs_workflow_version_id_idx" ON "runs" USING btree ("workflow_version_id");

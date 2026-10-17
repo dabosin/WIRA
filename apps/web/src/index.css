@@ -72,4 +72,10 @@
   body {
     @apply bg-surface-app font-sans text-label-primary antialiased;
   }
+
+  button:not(:disabled),
+  [role='button']:not([aria-disabled='true']),
+  summary {
+    cursor: pointer;
+  }
 }

@@ -37,6 +37,7 @@ export const ConditionOutput = z.object({ result: z.boolean() }).strict();
 
 export const conditionDefinition: NodeDefinition = {
   type: 'condition',
+  utility: true,
   version: 1,
   kind: 'action',
   displayName: 'Condition',

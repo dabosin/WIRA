@@ -202,7 +202,7 @@ function ArrayField({
   value: unknown;
   label: string;
 }) {
-  const { change } = useParameterContext();
+  const { change, defaultPointer } = useParameterContext();
   const items: unknown[] = Array.isArray(value) ? value : [];
   // Stable ids: a removed item must not hand its local text drafts to the next one.
   const [ids, setIds] = useState(() => items.map(() => crypto.randomUUID()));
@@ -245,7 +245,7 @@ function ArrayField({
         className="self-start"
         onClick={() => {
           setIds([...ids, crypto.randomUUID()]);
-          change(path, [...items, initialValue(field.item)]);
+          change(path, [...items, initialValue(field.item, defaultPointer)]);
         }}
       >
         <Plus className="size-4" aria-hidden="true" />
@@ -277,7 +277,7 @@ function MapField({
   value: unknown;
   label: string;
 }) {
-  const { change } = useParameterContext();
+  const { change, defaultPointer } = useParameterContext();
   const record = isRecord(value) ? value : {};
   const [rows, setRows] = useState<Row[]>(() =>
     Object.keys(record).map((key) => ({ id: crypto.randomUUID(), key, saved: key })),
@@ -326,6 +326,9 @@ function MapField({
       );
     } else if (from === undefined && row.held) {
       change(path, { ...record, [next]: row.held.value });
+    } else if (from === undefined) {
+      const seed = initialValue(field.value, defaultPointer);
+      if (seed !== undefined) change(path, { ...record, [next]: seed });
     }
     setRows(
       rows.map((other) => (other.id === row.id ? { id: row.id, key: next, saved: next } : other)),
@@ -412,7 +415,7 @@ function UnionField({
   path: FieldPath;
   value: unknown;
 }) {
-  const { change } = useParameterContext();
+  const { change, defaultPointer } = useParameterContext();
   const record = isRecord(value) ? value : {};
   const raw = record[field.discriminator];
   const chosen = typeof raw === 'string' ? raw : '';
@@ -427,7 +430,9 @@ function UnionField({
         kept[property.key] = record[property.key];
         continue;
       }
-      const seed = property.required ? initialValue(property.field) : property.field.default;
+      const seed = property.required
+        ? initialValue(property.field, defaultPointer)
+        : property.field.default;
       if (seed !== undefined) kept[property.key] = seed;
     }
     change(path, { [field.discriminator]: next, ...kept });

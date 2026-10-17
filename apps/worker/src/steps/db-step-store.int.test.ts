@@ -68,6 +68,7 @@ describe('db step store', () => {
       node,
       inputs: {},
       triggerPayload: {},
+      carried: [],
     });
     await createDbStepStore(db).succeedStep({ workspaceId, runId, nodeId: 'wait', stepId }, {});
 

@@ -54,6 +54,66 @@ function recorder(handles: Record<string, string> = {}, fail: string[] = []) {
   return { callbacks, ran, skipped, inputs };
 }
 
+function carriedRecorder(handles: Record<string, string> = {}, utility: string[] = []) {
+  const carried: Record<string, string[]> = {};
+  const callbacks: GraphCallbacks = {
+    async run(item, _inputs, context): Promise<NodeResult> {
+      carried[item.id] = context.carried;
+      return { output: { from: item.id }, handle: handles[item.id] ?? null };
+    },
+    async skip() {},
+    isUtility: (item) => utility.includes(item.id),
+  };
+  return { callbacks, carried };
+}
+
+describe('carried steps', () => {
+  it('carries the step of the branch that ran into a Merge', async () => {
+    const taken = carriedRecorder({ check: 'true' });
+    await executeGraph(branching, taken.callbacks);
+    expect(taken.carried.merge).toEqual(['yes']);
+
+    const other = carriedRecorder({ check: 'false' });
+    await executeGraph(branching, other.callbacks);
+    expect(other.carried.merge).toEqual(['no']);
+  });
+
+  it('looks through a utility step and stops at a Condition', async () => {
+    const run = carriedRecorder({ check: 'true' }, ['yes']);
+    await executeGraph(branching, run.callbacks);
+    expect(run.carried.merge).toEqual([]);
+  });
+
+  it('carries nothing when a Condition is wired straight to the Merge', async () => {
+    const direct: WorkflowGraph = {
+      formatVersion: 1,
+      nodes: [
+        node('trigger', 'manual-trigger'),
+        node('check', 'condition'),
+        node('other'),
+        node('merge', 'merge'),
+      ],
+      edges: [
+        { id: 'e1', source: 'trigger', target: 'check' },
+        { id: 'e2', source: 'check', sourceHandle: 'true', target: 'merge' },
+        { id: 'e3', source: 'check', sourceHandle: 'false', target: 'other' },
+        { id: 'e4', source: 'other', target: 'merge' },
+      ],
+    };
+    const run = carriedRecorder({ check: 'true' });
+    await executeGraph(direct, run.callbacks);
+    expect(run.carried.merge).toEqual([]);
+  });
+
+  it('carries every active branch of a parallel fan-out', async () => {
+    const run = carriedRecorder();
+    await executeGraph(fanOutJoin, run.callbacks);
+    expect(run.carried.merge).toEqual(['name', 'contact']);
+    expect(run.carried.join).toEqual(['merge']);
+    expect(run.carried.trigger).toEqual([]);
+  });
+});
+
 describe('executeGraph', () => {
   it('starts both branches before either finishes and gives the join every ancestor', async () => {
     const name = hold();

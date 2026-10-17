@@ -6,6 +6,7 @@ import {
   type NodeDefinition,
   type WorkflowGraph,
 } from '@wira/contracts';
+import { alwaysRunBefore } from './always-run';
 import { collectPointers, fieldsOf } from '../parameters/fields';
 import { getAtPath } from '../parameters/paths';
 
@@ -193,11 +194,20 @@ export function validateGraph(
     const definition = findDefinition(definitions, node);
     if (!definition) continue;
     const upstream = ancestorsOf(node.id);
+    const certain = new Set(alwaysRunBefore(graph, node.id));
     for (const { path, pointer } of collectPointers(fieldsOf(definition), node.parameters)) {
-      if (!upstream.has(firstSegment(pointer))) {
+      const target = firstSegment(pointer);
+      if (!upstream.has(target)) {
         issues.push({
           code: 'invalid_pointer',
           message: `${node.id}: ${pointer} does not point at an upstream node`,
+          nodeId: node.id,
+          path,
+        });
+      } else if (!certain.has(target)) {
+        issues.push({
+          code: 'pointer_may_not_run',
+          message: `${node.id}: ${pointer} points at a step that may not have run`,
           nodeId: node.id,
           path,
         });

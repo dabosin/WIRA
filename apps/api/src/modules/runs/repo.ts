@@ -6,10 +6,13 @@ import {
   freezeTestSnapshot,
   insertRun,
   listRunEvents,
+  listRunsForWorkflow,
   listSteps,
   markRunFinished,
   setRunHatchetId,
   type Database,
+  type RunListCursor,
+  type RunListRow,
   type RunEventRow,
   type RunRow,
   type StepRow,
@@ -36,6 +39,11 @@ export interface RunRepo {
   ): Promise<RunRow | undefined>;
   markLaunchFailed(workspaceId: string, runId: string): Promise<void>;
   findRun(workspaceId: string, runId: string): Promise<RunRow | undefined>;
+  listForWorkflow(
+    workspaceId: string,
+    workflowId: string,
+    options: { limit: number; before?: RunListCursor },
+  ): Promise<RunListRow[]>;
   listSteps(workspaceId: string, runId: string): Promise<StepRow[]>;
   listRunEvents(workspaceId: string, runId: string, afterSeq: number): Promise<RunEventRow[]>;
 }
@@ -56,6 +64,8 @@ export function createRunRepo(db: Database): RunRepo {
       });
     },
     findRun: (workspaceId, runId) => findRun(db, workspaceId, runId),
+    listForWorkflow: (workspaceId, workflowId, options) =>
+      listRunsForWorkflow(db, workspaceId, workflowId, options),
     listSteps: (workspaceId, runId) => listSteps(db, workspaceId, runId),
     listRunEvents: (workspaceId, runId, afterSeq) =>
       listRunEvents(db, workspaceId, runId, afterSeq),

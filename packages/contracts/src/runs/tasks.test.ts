@@ -34,6 +34,17 @@ describe('task contracts', () => {
     expect(RunNodeInput.safeParse(input).success).toBe(false);
   });
 
+  it('defaults the carried steps of a run-node input to none', () => {
+    const input = {
+      ...ids,
+      node: { id: 'merge', type: 'merge', typeVersion: 1, parameters: {} },
+      inputs: {},
+      triggerPayload: {},
+    };
+    expect(RunNodeInput.parse(input).carried).toEqual([]);
+    expect(RunNodeInput.parse({ ...input, carried: ['a'] }).carried).toEqual(['a']);
+  });
+
   it('parses a failed finish with the failed node ids', () => {
     const input = {
       ...ids,

@@ -104,10 +104,10 @@ export function EnumInput({ id, path, value, options }: InputProps & { options: 
  * is lossy (escaped slashes, empty segments), so the value is only rewritten after the user edits it.
  */
 export function PointerInput({ id, path, value, label }: InputProps & { label: string }) {
-  const { ancestors, change } = useParameterContext();
+  const { steps, change } = useParameterContext();
   const decoded = decodePointer(value);
   const [pathText, setPathText] = useState(decoded.path);
-  const known = ancestors.some((ancestor) => ancestor.id === decoded.nodeId);
+  const known = steps.some((ancestor) => ancestor.id === decoded.nodeId);
 
   function write(nodeId: string, text: string) {
     change(path, nodeId === '' ? undefined : encodePointer(nodeId, text));
@@ -118,19 +118,19 @@ export function PointerInput({ id, path, value, label }: InputProps & { label: s
       <Select
         id={id}
         data-field-path={pathKey(path)}
-        disabled={ancestors.length === 0 && decoded.nodeId === ''}
+        disabled={steps.length === 0 && decoded.nodeId === ''}
         value={decoded.nodeId}
         onChange={(event) => write(event.target.value, pathText)}
       >
         {decoded.nodeId === '' ? (
           <option value="">
-            {ancestors.length === 0 ? 'Connect this node first' : 'Select a step…'}
+            {steps.length === 0 ? 'Connect this node first' : 'Select a step…'}
           </option>
         ) : null}
         {decoded.nodeId !== '' && !known ? (
           <option value={decoded.nodeId}>Missing node</option>
         ) : null}
-        {ancestors.map((ancestor) => (
+        {steps.map((ancestor) => (
           <option key={ancestor.id} value={ancestor.id}>
             {ancestor.label}
           </option>

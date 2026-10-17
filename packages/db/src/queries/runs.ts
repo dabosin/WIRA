@@ -1,14 +1,16 @@
 import type { JsonObject, RunError, RunEvent } from '@wira/contracts';
 import { RunEvent as RunEventSchema } from '@wira/contracts';
-import { and, asc, eq, gt, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, lt, or, sql } from 'drizzle-orm';
 import type { Database } from '../client';
 import {
   runEvents,
   runs,
   steps,
+  workflowVersions,
   type RunEventRow,
   type RunRow,
   type StepRow,
+  type WorkflowVersionKind,
 } from '../schema/index';
 
 export async function insertRun(
@@ -241,4 +243,68 @@ export async function listRunEvents(
       ),
     )
     .orderBy(asc(runEvents.seq));
+}
+
+export interface RunListRow {
+  id: string;
+  workflowVersionId: string;
+  versionKind: WorkflowVersionKind;
+  version: number | null;
+  status: string;
+  error: RunError | null;
+  startedAt: Date | null;
+  finishedAt: Date | null;
+  createdAt: Date;
+}
+
+export interface RunListCursor {
+  createdAt: Date;
+  id: string;
+}
+
+/**
+ * One workflow's runs, newest first, without their trigger payloads. Postgres keeps microseconds
+ * and JavaScript dates only milliseconds, so ordering, the cursor comparison and the returned
+ * `createdAt` all use the value truncated to milliseconds; otherwise a page boundary could skip a row.
+ */
+export async function listRunsForWorkflow(
+  db: Database,
+  workspaceId: string,
+  workflowId: string,
+  options: { limit: number; before?: RunListCursor },
+): Promise<RunListRow[]> {
+  const createdMs = sql`date_trunc('milliseconds', ${runs.createdAt})`;
+  const createdIso = sql<string>`to_char(${createdMs} at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`;
+  const { before } = options;
+  // A raw `sql` operand gives Drizzle no column type to encode a Date with, so send an ISO string.
+  const beforeMs = before ? sql`${before.createdAt.toISOString()}::timestamptz` : undefined;
+
+  const rows = await db
+    .select({
+      id: runs.id,
+      workflowVersionId: runs.workflowVersionId,
+      versionKind: workflowVersions.kind,
+      version: workflowVersions.version,
+      status: runs.status,
+      error: runs.error,
+      startedAt: runs.startedAt,
+      finishedAt: runs.finishedAt,
+      createdAt: createdIso,
+    })
+    .from(runs)
+    .innerJoin(workflowVersions, eq(runs.workflowVersionId, workflowVersions.id))
+    .where(
+      and(
+        eq(runs.workspaceId, workspaceId),
+        eq(workflowVersions.workspaceId, workspaceId),
+        eq(workflowVersions.workflowId, workflowId),
+        before && beforeMs
+          ? or(lt(createdMs, beforeMs), and(eq(createdMs, beforeMs), lt(runs.id, before.id)))
+          : undefined,
+      ),
+    )
+    .orderBy(desc(createdMs), desc(runs.id))
+    .limit(options.limit);
+
+  return rows.map((row) => ({ ...row, createdAt: new Date(row.createdAt) }));
 }

@@ -24,7 +24,10 @@ export const runs = pgTable(
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
-  (table) => [index('runs_workspace_id_idx').on(table.workspaceId)],
+  (table) => [
+    index('runs_workspace_id_idx').on(table.workspaceId),
+    index('runs_workflow_version_id_idx').on(table.workflowVersionId),
+  ],
 );
 
 export type RunRow = typeof runs.$inferSelect;

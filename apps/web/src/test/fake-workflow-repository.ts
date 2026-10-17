@@ -52,6 +52,7 @@ export function createFakeWorkflowRepository(
 ): FakeWorkflowRepository {
   const entries = new Map<string, Entry>();
   const runs = new Map<string, RunView>();
+  const runWorkflows = new Map<string, string>();
 
   function entryFor(id: string): Entry {
     const entry = entries.get(id);
@@ -163,6 +164,7 @@ export function createFakeWorkflowRepository(
         steps: [],
       };
       runs.set(run.id, run);
+      runWorkflows.set(run.id, id);
       return structuredClone(run);
     },
 
@@ -177,6 +179,32 @@ export function createFakeWorkflowRepository(
       };
       runs.set(id, finished);
       return structuredClone(finished);
+    },
+
+    async listRuns(workflowId, options) {
+      entryFor(workflowId);
+      const newestFirst = [...runs.values()]
+        .filter((run) => runWorkflows.get(run.id) === workflowId)
+        .reverse();
+      const start = options?.before
+        ? newestFirst.findIndex((run) => run.id === options.before) + 1
+        : 0;
+      const page = newestFirst.slice(start, start + 20);
+      const last = page.at(-1);
+      return structuredClone({
+        items: page.map((run) => ({
+          id: run.id,
+          workflowVersionId: run.workflowVersionId,
+          versionKind: 'test' as const,
+          version: null,
+          status: run.status,
+          error: run.error,
+          startedAt: run.startedAt,
+          finishedAt: run.finishedAt,
+          createdAt: run.createdAt,
+        })),
+        nextCursor: last && start + 20 < newestFirst.length ? last.id : null,
+      });
     },
 
     saveFromElsewhere(id, graph, layout) {

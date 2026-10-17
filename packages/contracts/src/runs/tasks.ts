@@ -27,6 +27,7 @@ export const RunNodeInput = z.object({
   node: WorkflowNode,
   inputs: JsonObject,
   triggerPayload: JsonObject,
+  carried: z.array(z.string()).default([]),
 });
 export type RunNodeInput = z.infer<typeof RunNodeInput>;
 

@@ -92,6 +92,25 @@ describe('dispatch', () => {
     expect(save).toHaveBeenCalledTimes(3);
     expect(save).toHaveBeenLastCalledWith(store.getState().document);
   });
+
+  it('selects a node that was added, and undo clears the selection', () => {
+    const { store } = setup();
+    store.getState().dispatch({ type: 'addNode', nodeType: 'delay', autoConnect: true });
+    const id = store.getState().document.graph.nodes.at(-1)?.id;
+    expect(store.getState().ui.selectedNodeId).toBe(id);
+    expect(store.getState().view.nodes.find((item) => item.id === id)?.selected).toBe(true);
+
+    store.getState().undo();
+    expect(store.getState().ui.selectedNodeId).toBeNull();
+  });
+
+  it('does not select anything for other commands', () => {
+    const { store } = setup(
+      doc([node('trigger', 'manual-trigger'), node('wait', 'delay')], [edge('trigger', 'wait')]),
+    );
+    store.getState().dispatch({ type: 'renameNode', nodeId: 'wait', name: 'Pause' });
+    expect(store.getState().ui.selectedNodeId).toBeNull();
+  });
 });
 
 describe('view changes', () => {
@@ -406,5 +425,25 @@ describe('focusNode and problems', () => {
     store.getState().focusNode('wait', { select: true, field: ['amount'] });
     store.getState().clearFocusField();
     expect(store.getState().ui.focusField).toBeNull();
+  });
+});
+
+describe('run watching', () => {
+  it('keeps the running node list stable when it does not change', () => {
+    const { store } = setup();
+    store.getState().setActiveRun('run-1');
+    store.getState().setRunningNodes(['a', 'b']);
+    const before = store.getState().ui.runningNodeIds;
+    store.getState().setRunningNodes(['a', 'b']);
+    expect(store.getState().ui.runningNodeIds).toBe(before);
+  });
+
+  it('clears the running nodes when the run is cleared', () => {
+    const { store } = setup();
+    store.getState().setActiveRun('run-1');
+    store.getState().setRunningNodes(['a']);
+    store.getState().setActiveRun(null);
+    expect(store.getState().ui.runningNodeIds).toEqual([]);
+    expect(store.getState().ui.activeRunId).toBeNull();
   });
 });

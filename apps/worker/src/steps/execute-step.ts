@@ -53,6 +53,7 @@ export async function executeStep(
       runId: input.runId,
       stepId,
       triggerPayload: input.triggerPayload,
+      carried: input.carried,
     });
     if (!registered.definition.outgoing.includes(result.handle)) {
       throw new PermanentNodeError(

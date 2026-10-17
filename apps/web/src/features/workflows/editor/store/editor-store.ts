@@ -49,12 +49,16 @@ export interface FocusFieldRequest {
 export interface EditorUiState {
   selectedNodeId: string | null;
   palette: { open: boolean; target: AddTarget | null };
+  runsOpen: boolean;
   pendingDeleteNodeId: string | null;
   focus: FocusRequest | null;
   focusField: FocusFieldRequest | null;
   /** The node to highlight once; cleared when the animation ends (the nonce restarts it). */
   pulse: { nodeId: string; nonce: number } | null;
   problemsOpen: boolean;
+  /** The test run started from this editor, until it finishes. */
+  activeRunId: string | null;
+  runningNodeIds: readonly string[];
 }
 
 export interface EditorState {
@@ -75,6 +79,8 @@ export interface EditorState {
   selectNode: (nodeId: string | null) => void;
   openPalette: (target?: AddTarget | null) => void;
   closePalette: () => void;
+  openRuns: () => void;
+  closeRuns: () => void;
   addFromPalette: (nodeType: string) => void;
   requestDelete: (nodeId: string) => void;
   cancelDelete: () => void;
@@ -85,6 +91,10 @@ export interface EditorState {
   clearFocusField: () => void;
   openProblems: () => void;
   setProblemsOpen: (open: boolean) => void;
+  /** Remembers the run and clears any highlighted nodes. */
+  setActiveRun: (runId: string | null) => void;
+  /** Keeps the previous array when the ids are unchanged. */
+  setRunningNodes: (nodeIds: readonly string[]) => void;
 }
 
 export type EditorStore = StoreApi<EditorState>;
@@ -160,11 +170,14 @@ export function createEditorStore(initial: EditorSnapshot, deps: EditorDeps): Ed
       ui: {
         selectedNodeId: null,
         palette: { open: true, target: null },
+        runsOpen: false,
         pendingDeleteNodeId: null,
         focus: null,
         focusField: null,
         pulse: null,
         problemsOpen: false,
+        activeRunId: null,
+        runningNodeIds: [],
       },
 
       dispatch: (command) => {
@@ -185,6 +198,10 @@ export function createEditorStore(initial: EditorSnapshot, deps: EditorDeps): Ed
           },
           command.type === 'addNode' ? (next.graph.nodes.at(-1)?.id ?? null) : undefined,
         );
+        if (command.type === 'addNode') {
+          const added = get().document.graph.nodes.at(-1)?.id;
+          if (added) get().selectNode(added);
+        }
         return true;
       },
 
@@ -249,9 +266,23 @@ export function createEditorStore(initial: EditorSnapshot, deps: EditorDeps): Ed
       openPalette: (target = null) => {
         set((state) => ({
           view: withSelection(state.view, null),
-          ui: { ...state.ui, selectedNodeId: null, palette: { open: true, target } },
+          ui: {
+            ...state.ui,
+            selectedNodeId: null,
+            runsOpen: false,
+            palette: { open: true, target },
+          },
         }));
       },
+
+      openRuns: () => {
+        set((state) => ({
+          view: withSelection(state.view, null),
+          ui: { ...state.ui, selectedNodeId: null, runsOpen: true },
+        }));
+      },
+
+      closeRuns: () => set((state) => ({ ui: { ...state.ui, runsOpen: false } })),
 
       closePalette: () =>
         set((state) => ({ ui: { ...state.ui, palette: { open: false, target: null } } })),
@@ -302,6 +333,17 @@ export function createEditorStore(initial: EditorSnapshot, deps: EditorDeps): Ed
       openProblems: () => set((state) => ({ ui: { ...state.ui, problemsOpen: true } })),
 
       setProblemsOpen: (open) => set((state) => ({ ui: { ...state.ui, problemsOpen: open } })),
+
+      setActiveRun: (runId) =>
+        set((state) => ({ ui: { ...state.ui, activeRunId: runId, runningNodeIds: [] } })),
+
+      setRunningNodes: (nodeIds) =>
+        set((state) => {
+          const same =
+            state.ui.runningNodeIds.length === nodeIds.length &&
+            state.ui.runningNodeIds.every((id, index) => id === nodeIds[index]);
+          return same ? state : { ui: { ...state.ui, runningNodeIds: nodeIds } };
+        }),
     };
   });
 }

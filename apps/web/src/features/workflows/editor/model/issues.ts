@@ -17,7 +17,12 @@ export interface EditorIssue extends GraphIssue {
 }
 
 const WARNING_CODES = new Set(['unreachable', 'missing_parameter']);
-const PARAMETER_CODES = new Set(['missing_parameter', 'invalid_parameters', 'invalid_pointer']);
+const PARAMETER_CODES = new Set([
+  'missing_parameter',
+  'invalid_parameters',
+  'invalid_pointer',
+  'pointer_may_not_run',
+]);
 
 export function severityOf(code: string): IssueSeverity {
   return WARNING_CODES.has(code) ? 'warning' : 'error';
@@ -30,6 +35,7 @@ export function isParameterIssue(issue: GraphIssue): boolean {
 /** What a field shows under itself. The node and field names are already on screen. */
 export function fieldMessage(issue: GraphIssue): string {
   if (issue.code === 'invalid_pointer') return 'Points at a node that is not upstream';
+  if (issue.code === 'pointer_may_not_run') return 'Points at a step that may not have run';
   return issue.message;
 }
 
@@ -107,6 +113,8 @@ export function describeIssue(issue: GraphIssue, document: EditorDocument): stri
       return `${where}: ${issue.message}`;
     case 'invalid_pointer':
       return `${where} points at a node that is not upstream`;
+    case 'pointer_may_not_run':
+      return `${where} points at a step that may not have run`;
     case 'unreachable':
       return `${label} is not connected to the trigger`;
     case 'trigger_count':

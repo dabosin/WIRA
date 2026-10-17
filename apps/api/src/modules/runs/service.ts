@@ -1,14 +1,28 @@
-import type { Principal, RunEventView, RunView, StartRunRequest, StepView } from '@wira/contracts';
+import type {
+  Principal,
+  RunEventView,
+  RunSummary,
+  RunSummaryPage,
+  RunView,
+  StartRunRequest,
+  StepView,
+} from '@wira/contracts';
 import { RunStatus, StepStatus, nodeDefinitions } from '@wira/contracts';
 import { InvalidGraphError, LaunchError, NotFoundError, validateGraph } from '@wira/core';
-import type { RunEventRow, RunRow, StepRow, WorkflowVersionRow } from '@wira/db';
+import type { RunEventRow, RunListRow, RunRow, StepRow, WorkflowVersionRow } from '@wira/db';
 import type { RunLauncher } from '../../hatchet/launcher';
+import { decodeRunCursor, encodeRunCursor } from './cursor';
 import type { RunRepo } from './repo';
 
 export interface RunService {
   start(principal: Principal, versionId: string, input: StartRunRequest): Promise<RunView>;
   startTest(principal: Principal, workflowId: string, input: StartRunRequest): Promise<RunView>;
   get(principal: Principal, runId: string): Promise<RunView>;
+  listForWorkflow(
+    principal: Principal,
+    workflowId: string,
+    query: { limit: number; before?: string | undefined },
+  ): Promise<RunSummaryPage>;
   listEvents(
     principal: Principal,
     runId: string,
@@ -44,6 +58,20 @@ function toRunView(row: RunRow, steps: StepRow[]): RunView {
     finishedAt: row.finishedAt?.toISOString() ?? null,
     createdAt: row.createdAt.toISOString(),
     steps: steps.map(toStepView),
+  };
+}
+
+function toRunSummary(row: RunListRow): RunSummary {
+  return {
+    id: row.id,
+    workflowVersionId: row.workflowVersionId,
+    versionKind: row.versionKind,
+    version: row.version,
+    status: RunStatus.parse(row.status),
+    error: row.error,
+    startedAt: row.startedAt?.toISOString() ?? null,
+    finishedAt: row.finishedAt?.toISOString() ?? null,
+    createdAt: row.createdAt.toISOString(),
   };
 }
 
@@ -116,6 +144,25 @@ export function createRunService(repo: RunRepo, launcher: RunLauncher): RunServi
       if (!row) throw new NotFoundError('Run', runId);
       const steps = await repo.listSteps(principal.workspaceId, runId);
       return toRunView(row, steps);
+    },
+
+    async listForWorkflow(principal, workflowId, query) {
+      const workflow = await repo.findWorkflow(principal.workspaceId, workflowId);
+      if (!workflow) throw new NotFoundError('Workflow', workflowId);
+      const before = query.before === undefined ? undefined : decodeRunCursor(query.before);
+      const rows = await repo.listForWorkflow(principal.workspaceId, workflowId, {
+        limit: query.limit + 1,
+        ...(before ? { before } : {}),
+      });
+      const page = rows.slice(0, query.limit);
+      const last = page.at(-1);
+      return {
+        items: page.map(toRunSummary),
+        nextCursor:
+          rows.length > query.limit && last
+            ? encodeRunCursor({ createdAt: last.createdAt, id: last.id })
+            : null,
+      };
     },
 
     async listEvents(principal, runId, after) {

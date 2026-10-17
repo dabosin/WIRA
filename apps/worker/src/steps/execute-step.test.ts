@@ -79,6 +79,7 @@ function nodeInput(overrides: Partial<RunNodeInput> = {}): RunNodeInput {
     },
     inputs: { trigger: { email: 'ada@example.com' } },
     triggerPayload: {},
+    carried: [],
     ...overrides,
   };
 }
@@ -186,4 +187,18 @@ describe('executeStep', () => {
     );
     expect(store.calls.map((call) => call.method)).toEqual(['startStep', 'failStep']);
   });
+});
+
+it('gives the node the steps carried into it', async () => {
+  const store = recordingStore();
+  const result = await executeStep(
+    store,
+    workerNodeRegistry,
+    nodeInput({
+      node: { id: 'merge', type: 'merge', typeVersion: 1, parameters: {} },
+      inputs: { contact: { email: 'ada@example.com' } },
+      carried: ['contact'],
+    }),
+  );
+  expect(result).toEqual({ output: { email: 'ada@example.com' }, handle: null });
 });
