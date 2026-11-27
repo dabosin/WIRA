@@ -50,3 +50,4 @@ GitHub Actions runs typecheck, lint and unit tests, and applies migrations to a 
 - `AGENTS.md`: conventions, import rules and definition of done
 - `docs/adr/`: architecture decisions
 - `docs/specs/`: design specs and implementation plans
+- `docs/findings/`: notes on bugs and behaviour we have traced

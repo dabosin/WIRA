@@ -1,0 +1,1 @@
+docker compose restart hatchet-lite
