@@ -4,6 +4,9 @@ import {
   ErrorResponse,
   IdParams,
   InvalidGraphResponse,
+  NoContent,
+  PatchLayoutInput,
+  PublishedVersionDetail,
   SaveDraftInput,
   WorkflowDetail,
   WorkflowList,
@@ -44,10 +47,30 @@ export function workflowRoutes(service: WorkflowService): FastifyPluginAsyncZod 
         schema: {
           params: IdParams,
           body: SaveDraftInput,
-          response: { 200: WorkflowDetail, 400: ErrorResponse, 404: ErrorResponse },
+          response: {
+            200: WorkflowDetail,
+            400: ErrorResponse,
+            404: ErrorResponse,
+            409: ErrorResponse,
+          },
         },
       },
       async (request) => service.saveDraft(request.principal, request.params.id, request.body),
+    );
+
+    app.patch(
+      '/workflows/:id/layout',
+      {
+        schema: {
+          params: IdParams,
+          body: PatchLayoutInput,
+          response: { 204: NoContent, 400: ErrorResponse, 404: ErrorResponse },
+        },
+      },
+      async (request, reply) => {
+        await service.patchLayout(request.principal, request.params.id, request.body);
+        return reply.code(204).send();
+      },
     );
 
     app.post(
@@ -56,7 +79,7 @@ export function workflowRoutes(service: WorkflowService): FastifyPluginAsyncZod 
         schema: {
           params: IdParams,
           response: {
-            201: WorkflowVersionDetail,
+            201: PublishedVersionDetail,
             404: ErrorResponse,
             422: InvalidGraphResponse,
           },

@@ -1,23 +1,15 @@
 import {
   appendRunEvent,
   finishStep,
+  insertSkippedStep,
   markRunFinished,
   markRunRunning,
   upsertRunningStep,
   type Database,
 } from '@wira/db';
-import type { StepStore } from './execute-step';
-
-interface OpenStep {
-  runId: string;
-  nodeId: string;
-}
+import type { StepRef, StepStore } from './execute-step';
 
 export function createDbStepStore(db: Database): StepStore {
-  // Step events carry runId and nodeId. succeedStep and failStep only receive the step id,
-  // so keep those fields from startStep. Both calls run in the same run-node task.
-  const openSteps = new Map<string, OpenStep>();
-
   return {
     async startRun(input) {
       await markRunRunning(db, input.workspaceId, input.runId);
@@ -38,7 +30,6 @@ export function createDbStepStore(db: Database): StepStore {
         nodeTypeVersion: input.node.typeVersion,
         input: input.inputs,
       });
-      openSteps.set(step.id, { runId: input.runId, nodeId: input.node.id });
       const occurredAt = new Date().toISOString();
       const payload = {
         type: 'step.started' as const,
@@ -55,18 +46,37 @@ export function createDbStepStore(db: Database): StepStore {
       return { stepId: step.id };
     },
 
-    async succeedStep(workspaceId, stepId, output) {
-      const open = openStep(openSteps, stepId);
-      await finishStep(db, workspaceId, stepId, { status: 'succeeded', output });
-      await appendStepEvent(db, workspaceId, stepId, open, { type: 'step.succeeded' });
-      openSteps.delete(stepId);
+    async succeedStep(step, output) {
+      await finishStep(db, step.workspaceId, step.stepId, { status: 'succeeded', output });
+      await appendStepEvent(db, step, { type: 'step.succeeded' });
     },
 
-    async failStep(workspaceId, stepId, message) {
-      const open = openStep(openSteps, stepId);
-      await finishStep(db, workspaceId, stepId, { status: 'failed', error: { message } });
-      await appendStepEvent(db, workspaceId, stepId, open, { type: 'step.failed', message });
-      openSteps.delete(stepId);
+    async failStep(step, message) {
+      await finishStep(db, step.workspaceId, step.stepId, {
+        status: 'failed',
+        error: { message },
+      });
+      await appendStepEvent(db, step, { type: 'step.failed', message });
+    },
+
+    async skipStep(input) {
+      const row = await insertSkippedStep(db, input.workspaceId, {
+        runId: input.runId,
+        nodeId: input.node.id,
+        nodeType: input.node.type,
+        nodeTypeVersion: input.node.typeVersion,
+      });
+      if (!row) return;
+      await appendStepEvent(
+        db,
+        {
+          workspaceId: input.workspaceId,
+          runId: input.runId,
+          nodeId: input.node.id,
+          stepId: row.id,
+        },
+        { type: 'step.skipped' },
+      );
     },
 
     async finishRun(input) {
@@ -90,40 +100,23 @@ export function createDbStepStore(db: Database): StepStore {
   };
 }
 
-function openStep(openSteps: Map<string, OpenStep>, stepId: string): OpenStep {
-  const open = openSteps.get(stepId);
-  if (!open) throw new Error(`step ${stepId} was not started`);
-  return open;
-}
-
 async function appendStepEvent(
   db: Database,
-  workspaceId: string,
-  stepId: string,
-  open: OpenStep,
-  event: { type: 'step.succeeded' } | { type: 'step.failed'; message: string },
+  step: StepRef,
+  event:
+    | { type: 'step.succeeded' }
+    | { type: 'step.skipped' }
+    | { type: 'step.failed'; message: string },
 ): Promise<void> {
-  const occurredAt = new Date().toISOString();
-  const payload =
-    event.type === 'step.failed'
-      ? {
-          type: 'step.failed' as const,
-          runId: open.runId,
-          occurredAt,
-          stepId,
-          nodeId: open.nodeId,
-          message: event.message,
-        }
-      : {
-          type: 'step.succeeded' as const,
-          runId: open.runId,
-          occurredAt,
-          stepId,
-          nodeId: open.nodeId,
-        };
-  await appendRunEvent(db, workspaceId, {
-    runId: open.runId,
-    stepId,
-    payload,
+  const base = {
+    runId: step.runId,
+    occurredAt: new Date().toISOString(),
+    stepId: step.stepId,
+    nodeId: step.nodeId,
+  };
+  await appendRunEvent(db, step.workspaceId, {
+    runId: step.runId,
+    stepId: step.stepId,
+    payload: { ...base, ...event },
   });
 }

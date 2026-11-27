@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  ConflictError,
   DomainError,
   InvalidGraphError,
   LaunchError,
@@ -32,5 +33,14 @@ describe('engine errors', () => {
     expect(new PermanentNodeError('bad pointer').code).toBe('permanent_node_error');
     expect(new RetryableNodeError('rate limit').code).toBe('retryable_node_error');
     expect(new LaunchError().code).toBe('launch_failed');
+  });
+});
+
+describe('ConflictError', () => {
+  it('is a DomainError with the conflict code', () => {
+    const error = new ConflictError('Workflow abc was changed by another save');
+    expect(error).toBeInstanceOf(DomainError);
+    expect(error.code).toBe('conflict');
+    expect(error.message).toBe('Workflow abc was changed by another save');
   });
 });

@@ -51,3 +51,21 @@ export class LaunchError extends DomainError {
     this.name = 'LaunchError';
   }
 }
+
+export class ConflictError extends DomainError {
+  override readonly code = 'conflict';
+
+  constructor(message: string) {
+    super(message);
+    this.name = 'ConflictError';
+  }
+}
+
+export class InvalidInputError extends DomainError {
+  override readonly code = 'invalid_input';
+
+  constructor(message: string) {
+    super(message);
+    this.name = 'InvalidInputError';
+  }
+}

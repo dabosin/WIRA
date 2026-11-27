@@ -9,6 +9,9 @@ export const manualTriggerDefinition: NodeDefinition = {
   version: 1,
   kind: 'trigger',
   displayName: 'Manual trigger',
+  description: 'Start the workflow by hand',
+  incoming: 'none',
+  outgoing: [null],
   parameters: ManualTriggerParameters,
   output: JsonObject,
 };

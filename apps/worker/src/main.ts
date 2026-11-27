@@ -17,7 +17,15 @@ const tasks = createWorkerTasks(hatchet, {
 });
 
 const worker = await hatchet.worker('wira', {
-  workflows: [tasks.interpreter, tasks.startRun, tasks.runNode, tasks.finishRun],
+  workflows: [
+    tasks.interpreter,
+    tasks.startRun,
+    tasks.runNode,
+    tasks.startDelay,
+    tasks.finishDelay,
+    tasks.skipNode,
+    tasks.finishRun,
+  ],
   slots: 100,
 });
 

@@ -14,6 +14,8 @@ export const WorkflowEdge = z.object({
   id: z.string().min(1),
   source: z.string().min(1),
   target: z.string().min(1),
+  sourceHandle: z.string().min(1).optional(),
+  targetHandle: z.string().min(1).optional(),
 });
 export type WorkflowEdge = z.infer<typeof WorkflowEdge>;
 
@@ -29,6 +31,8 @@ export const GraphIssue = z.object({
   message: z.string(),
   nodeId: z.string().optional(),
   edgeId: z.string().optional(),
+  /** Location of a parameter problem inside `node.parameters`. */
+  path: z.array(z.union([z.string(), z.number()])).optional(),
 });
 export type GraphIssue = z.infer<typeof GraphIssue>;
 

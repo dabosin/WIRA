@@ -11,6 +11,7 @@ function context(triggerPayload: JsonObject): NodeContext {
     runId: '00000000-0000-4000-8000-000000000002',
     stepId: '00000000-0000-4000-8000-000000000003',
     triggerPayload,
+    carried: [],
   };
 }
 
@@ -21,7 +22,7 @@ describe('transform', () => {
       { trigger: { email: 'ada@example.com' }, name: { first: 'Ada' } },
       context({}),
     );
-    expect(output).toEqual({ email: 'ada@example.com', first: 'Ada' });
+    expect(output).toEqual({ output: { email: 'ada@example.com', first: 'Ada' }, handle: null });
   });
 
   it('fails permanently when a pointer resolves to nothing', async () => {

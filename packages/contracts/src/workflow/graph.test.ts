@@ -37,4 +37,18 @@ describe('WorkflowGraph', () => {
   it('rejects manual-trigger parameters', () => {
     expect(manualTriggerDefinition.parameters.safeParse({ extra: true }).success).toBe(false);
   });
+
+  it('parses edges with and without handles', () => {
+    const branching = {
+      ...graph,
+      edges: [{ id: 'e1', source: 'trigger', target: 'name', sourceHandle: 'true' }],
+    };
+    expect(WorkflowGraph.parse(branching)).toEqual(branching);
+    expect(WorkflowGraph.parse(graph).edges[0]).not.toHaveProperty('sourceHandle');
+  });
+
+  it('rejects an empty handle', () => {
+    const edges = [{ id: 'e1', source: 'trigger', target: 'name', sourceHandle: '' }];
+    expect(WorkflowGraph.safeParse({ ...graph, edges }).success).toBe(false);
+  });
 });
