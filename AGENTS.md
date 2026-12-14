@@ -75,4 +75,4 @@ A commit runs Prettier, ESLint and a typecheck of the changed packages and their
 
 ## Docs
 
-The repository is the source of truth for ADRs and specs. Notion holds the overview (architecture, roadmap, current work) and is updated from the repository. Use Context7 for library docs (see `.cursor/rules/library-docs.mdc`).
+The repository is the source of truth for ADRs and specs. Use Context7 for library docs (see `.cursor/rules/library-docs.mdc`).
